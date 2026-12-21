@@ -1,0 +1,24 @@
+# secrets: only .env.example is committed
+.env
+.env.*
+!.env.example
+
+# dependencies and builds
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# model files are downloaded, never committed
+models/
+*.gguf
+*.onnx
+web/public/models/
+web/public/ort/
+
+# editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
