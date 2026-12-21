@@ -152,7 +152,7 @@ Bids and the closer take the same lock, so a last-second bid either lands and ex
   - Later visits: about 14 s to load from the browser cache and compile the JSON grammar.
   - Then about 5 s per query: about 1.6 s prefill plus about 30 output tokens at about 8.5 tokens/s.
 - It got all 5 test queries right, e.g. "running shoes under 5000" → Fashion, under ₹5,000; "vintage camera auction" → Electronics, auctions only.
-- On this laptop the server's 1.5B model on CPU is still faster, at 2–3.5 s. The on-device mode shows the whole pipeline can run on the device and that both sides use the same prompt, schema and embedding file. On a phone, it is the meaning search that is cheap enough to always use.
+- On this laptop the server's 1.5B model on CPU is still faster: 3.1 s p50 for the whole search. The on-device mode shows the whole pipeline can run on the device and that both sides use the same prompt, schema and embedding file. On a phone, it is the meaning search that is cheap enough to always use.
 
 **Models (all open, Apache-2.0):**
 - **Chat:** Qwen2.5-1.5B-Instruct (Q4_K_M, 1.1 GB), served by llama.cpp's `llama-server`. I chose it over Ollama because it is the same engine without a 1.4 GB installer, and because it compiles a JSON schema into a grammar.
@@ -169,7 +169,17 @@ Bids and the closer take the same lock, so a last-second bid either lands and ex
 4. **Check the model against the data.** The model's category is only a hint. If the single closest product by embedding is in another category, the hint is dropped. Example: the model files "running shoes" under sports, but the shop lists them under fashion; without this check, the filter would hide the right item.
 5. **Timeouts:** every call gives up after `AI_TIMEOUT_MS` (8 s natively, 15 s in Docker), and the feature falls back. The rest of the app never waits on a model. The app sends one warm-up request once the model answers, so its prompt is already cached when the first shopper searches.
 
-**Local vs hosted (measured; method and per-query misses in [docs/benchmark.md](docs/benchmark.md)):** _filled in from the benchmark run_.
+**Local vs hosted** (20 fixed queries on a laptop i5-1235U CPU, no GPU; method and every miss in [docs/benchmark.md](docs/benchmark.md)):
+
+| | Valid JSON | All 4 filters right (raw answer) | Expected item in top 3 | Search p50 / p90 |
+|---|---|---|---|---|
+| **Local** Qwen2.5 1.5B (llama.cpp) | 20/20, no fallbacks | 11/20 | 19/20 | 3.1 s / 4.2 s |
+| **Hosted** Gemini 2.5 Flash | 17/20; 3 fell back on HTTP 503 "high demand" | 16/20 (16 of the 17 it answered) | 20/20 | 1.9 s / 2.6 s |
+
+- The hosted model is more accurate on the raw answer. The local one mostly gets the category wrong, and often guesses "furniture".
+- What the shopper sees is nearly as good locally (19/20), because the app checks the answer against the data. It drops a category the nearest products disagree with, and a price that isn't in the query. For example, "smartwatch under 20k" came back with `minPrice: 50000`, and the app dropped it.
+- The local model also needs no key, costs nothing per query, and keeps queries on the machine.
+- The hosted run also shows why every AI call has a fallback: Gemini returned 503 three times in 20 calls.
 
 ## Trade-offs and what I'd do with another week
 

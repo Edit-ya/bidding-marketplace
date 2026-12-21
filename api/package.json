@@ -12,7 +12,8 @@
     "db:migrate": "tsx --env-file-if-exists=../.env src/scripts/migrate.ts",
     "db:seed": "tsx --env-file-if-exists=../.env src/scripts/seed.ts",
     "db:reset": "tsx --env-file-if-exists=../.env src/scripts/reset.ts",
-    "reseed": "node dist/scripts/reset.js"
+    "reseed": "node dist/scripts/reset.js",
+    "benchmark": "tsx --env-file-if-exists=../.env src/scripts/benchmark.ts"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",

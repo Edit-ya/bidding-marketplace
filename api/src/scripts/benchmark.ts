@@ -132,8 +132,14 @@ async function run(provider: ChatProvider): Promise<Row> {
     const hit = top.some((t) => c.expect.some((e) => t.includes(e.toLowerCase())));
     if (hit) row.top3++;
     if (!all || !hit) {
+      // For a fallback, say why: a provider error (e.g. HTTP 503), invalid JSON twice, or the deadline.
+      const errors = rec.calls.map((x) => x.error?.replace(/\s+/g, ' ').slice(0, 140)).filter(Boolean);
+      const answer =
+        res.mode === 'fallback'
+          ? `fell back to keyword search (${errors.join('; ') || `no valid answer within ${config.ai.timeoutMs / 1000} s`})`
+          : JSON.stringify(raw);
       row.failures.push(
-        `"${c.query}" → ${JSON.stringify(raw)}${hit ? '' : ` · top 3: ${res.items.slice(0, 3).map((i) => i.title.slice(0, 30)).join(' | ') || '(none)'}`}`,
+        `"${c.query}" → ${answer}${hit ? '' : ` · top 3: ${res.items.slice(0, 3).map((i) => i.title.slice(0, 30)).join(' | ') || '(none)'}`}`,
       );
     }
     process.stdout.write(hit ? '.' : 'x');
@@ -175,7 +181,7 @@ ${rows
   .join('\n')}
 
 Latency is the whole \`/search/smart\` pipeline (model call + query embedding + pgvector ranking).
-"Category" is scored on the model's raw answer; the app then drops a category the embedding index disagrees with, which is why "top 3" can be right when the category was wrong.
+All four filter columns score the model's raw answer, before the app's checks. The app then drops a category the embedding index disagrees with, and a price that isn't written in the query. That is why "top 3" can be right when a filter was wrong.
 
 ${rows
   .map((r) => `## Misses: ${r.provider} (${r.model})\n\n${r.failures.length ? r.failures.map((x) => `- ${x}`).join('\n') : 'None.'}`)
