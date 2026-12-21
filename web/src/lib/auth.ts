@@ -31,6 +31,7 @@ export function useAuth() {
 function resetUserScopedData(qc: QueryClient) {
   qc.removeQueries({ queryKey: qk.cart });
   qc.removeQueries({ queryKey: qk.orders });
+  qc.removeQueries({ queryKey: ['max-bid'] }); // every auction's maximum: it is private to the buyer who set it
   qc.removeQueries({ queryKey: ['me'] });
   qc.removeQueries({ queryKey: qk.admin });
   void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'auth' });

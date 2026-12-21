@@ -15,7 +15,7 @@ docker compose up --build
 
 Open **http://localhost:3000**. The first start downloads the chat model (about 1.1 GB) into a Docker volume. **The app is usable straight away.** Until the model is ready, smart search says it is unavailable and shows keyword results instead.
 
-**Later starts need no internet.** The build and the first start download the images, the chat model and the 23 MB embedding model. After that, everything runs from the volumes:
+**Later starts need no internet.** The build and the first start download the images, the chat model and the 23 MB embedding model. After that, `docker compose up` (without `--build`) runs everything from the volumes:
 - **How I tested it:** I restarted the stack with its network set to `internal: true`, so no container had a route out.
 - **What the logs showed:** llama-server logged that it couldn't reach Hugging Face, then loaded the cached model in 7 s.
 - **What worked:** inside the app container, smart search, "Is this a fair price?" and similar items all answered from the local models, not from their fallbacks.
