@@ -10,6 +10,7 @@ export const qk = {
   similar: (id: number) => ['products', 'similar', id] as const,
   product: (id: number) => ['product', id] as const,
   bids: (id: number) => ['bids', id] as const,
+  maxBid: (id: number) => ['max-bid', id] as const,
   guidance: (id: number) => ['guidance', id] as const,
   smart: (query: string) => ['search', 'smart', query] as const,
   cart: ['cart'] as const,

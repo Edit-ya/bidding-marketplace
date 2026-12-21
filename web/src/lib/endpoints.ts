@@ -13,6 +13,7 @@ import type {
   Paged,
   PayInput,
   PlaceBidResponse,
+  SetMaxBidResponse,
   ProductDetail,
   ProductInput,
   ProductListParams,
@@ -58,6 +59,9 @@ export const auctionApi = {
   bids: (id: number) => api.get<Bid[]>(`/products/${id}/bids`),
   placeBid: (id: number, amount: number) => api.post<PlaceBidResponse>(`/products/${id}/bids`, { amount }),
   buyNow: (id: number) => api.post<OrderResponse>(`/products/${id}/buy-now`),
+  maxBid: (id: number) => api.get<{ maxBid: number | null }>(`/products/${id}/max-bid`),
+  setMaxBid: (id: number, maxAmount: number) => api.put<SetMaxBidResponse>(`/products/${id}/max-bid`, { maxAmount }),
+  cancelMaxBid: (id: number) => api.del<{ maxBid: null }>(`/products/${id}/max-bid`),
 };
 
 export const cartApi = {

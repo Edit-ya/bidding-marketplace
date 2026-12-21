@@ -66,6 +66,11 @@ export function BidHistory({ productId }: { productId: number }) {
                           {b.isYou ? 'You' : b.bidder}
                         </span>
                         {leading && <Badge tone="green">Leading</Badge>}
+                        {b.auto && (
+                          <Badge tone="zinc" title="Placed automatically, up to the bidder's maximum">
+                            auto
+                          </Badge>
+                        )}
                       </div>
                       <time dateTime={b.createdAt} className="text-xs text-muted-foreground">
                         {formatRelative(b.createdAt, now)}

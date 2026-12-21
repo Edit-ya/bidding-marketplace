@@ -61,6 +61,7 @@ export interface Bid {
   amount: number;
   bidder: string; // masked, e.g. "R***h"
   isYou: boolean;
+  auto: boolean; // placed by the system from the bidder's maximum (proxy bidding)
   createdAt: string;
 }
 
@@ -133,6 +134,13 @@ export interface Paged<T> {
 export interface PlaceBidResponse {
   bid: Bid;
   auction: AuctionInfo;
+}
+
+/** Proxy bidding: your maximum, and the bids the system placed at once when you set it. */
+export interface SetMaxBidResponse {
+  maxBid: number;
+  auction: AuctionInfo;
+  placed: Bid[];
 }
 
 export interface OrderResponse {
@@ -238,6 +246,7 @@ export interface BidEvent {
   bidder: string; // masked
   isYou: boolean;
   previousLeaderWasYou: boolean;
+  auto: boolean; // placed by the system from a maximum
   endAt: string;
   extended: boolean; // anti-snipe fired
   nextMinimum: number;

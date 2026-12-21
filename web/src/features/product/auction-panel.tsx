@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
+  BotIcon,
   CheckCircle2Icon,
   GavelIcon,
   InfoIcon,
@@ -37,7 +38,7 @@ import { useLiveProduct, useLiveStatus } from '@/lib/live-store';
 import { qk } from '@/lib/query-keys';
 import type { AuctionInfo, ProductDetail } from '@/lib/types';
 import { cn } from '@/lib/utils';
-import { useBuyNow, usePlaceBid } from './product-queries';
+import { useBuyNow, useCancelMaxBid, useMaxBid, usePlaceBid, useSetMaxBid } from './product-queries';
 
 export function LiveDot() {
   const status = useLiveStatus();
@@ -234,6 +235,127 @@ function BidForm({ product, a, phase }: { product: ProductDetail; a: AuctionInfo
   );
 }
 
+/**
+ * Proxy bidding: the buyer sets a maximum, and the server bids the minimum for them whenever they are
+ * outbid, up to that amount (in the same locked transaction as the bid that outbid them).
+ */
+function MaxBidControl({ product, a }: { product: ProductDetail; a: AuctionInfo }) {
+  const { user } = useAuth();
+  const max = useMaxBid(product.id, !!user);
+  const setMax = useSetMaxBid(product.id);
+  const cancel = useCancelMaxBid(product.id);
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  if (!user || max.isPending) return null;
+
+  const current = max.data?.maxBid ?? null;
+  const passed = current != null && !a.leaderIsYou && current < a.nextMinimum;
+  const suggestion = Math.max(current ?? 0, a.nextMinimum + 4 * a.minIncrement);
+  const startEditing = () => {
+    setValue(String(suggestion));
+    setError(null);
+    setEditing(true);
+  };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const n = Number(value);
+    if (!Number.isInteger(n) || n <= 0) {
+      setError('Enter a whole rupee amount');
+      return;
+    }
+    setMax.mutate(n, {
+      onSuccess: ({ auction }) => {
+        setEditing(false);
+        toast.success(`Maximum set: ${formatINR(n)}`, {
+          description: auction.leaderIsYou
+            ? `You lead at ${formatINR(auction.currentAmount)}. We'll bid for you up to ${formatINR(n)}.`
+            : `Another bidder's maximum is higher: they lead at ${formatINR(auction.currentAmount)}.`,
+        });
+      },
+      onError: (err) => setError(errorMessage(err, "Your maximum wasn't saved")),
+    });
+  };
+
+  if (editing) {
+    return (
+      <form onSubmit={submit} className="space-y-2 rounded-xl border border-dashed p-3" noValidate>
+        <label htmlFor="max-bid" className="flex items-center gap-1.5 text-sm font-medium">
+          <BotIcon className="size-4 text-primary" /> Your maximum
+        </label>
+        <p className="text-xs text-muted-foreground">
+          Whenever someone outbids you, we bid the minimum for you, up to this amount. Other bidders see the bids, never
+          your maximum.
+        </p>
+        <div className="flex gap-2">
+          <div className="relative flex-1">
+            <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 font-semibold text-muted-foreground">₹</span>
+            <input
+              id="max-bid"
+              inputMode="numeric"
+              autoComplete="off"
+              autoFocus
+              value={value}
+              onChange={(e) => {
+                setError(null);
+                setValue(e.target.value.replace(/[^\d]/g, ''));
+              }}
+              aria-invalid={!!error}
+              aria-describedby={error ? 'max-bid-error' : undefined}
+              className="tabular h-10 w-full rounded-md border border-input bg-card pr-3 pl-7 font-semibold shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 aria-invalid:border-destructive"
+            />
+          </div>
+          <Button type="submit" disabled={setMax.isPending || !value}>
+            {setMax.isPending && <Loader2Icon className="animate-spin" />} Set maximum
+          </Button>
+        </div>
+        <FieldError id="max-bid-error">{error}</FieldError>
+        <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(false)}>
+          Cancel
+        </Button>
+      </form>
+    );
+  }
+
+  if (current != null) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed p-3 text-sm">
+        <p className="flex items-center gap-1.5">
+          <BotIcon className={cn('size-4 shrink-0', passed ? 'text-amber-600' : 'text-primary')} />
+          {passed ? (
+            <span>
+              Your maximum of <span className="tabular font-semibold">{formatINR(current)}</span> has been passed.
+            </span>
+          ) : (
+            <span>
+              We bid for you up to <span className="tabular font-semibold">{formatINR(current)}</span>.
+            </span>
+          )}
+        </p>
+        <div className="flex gap-1">
+          <Button variant="ghost" size="sm" onClick={startEditing}>
+            {passed ? 'Raise' : 'Change'}
+          </Button>
+          <Button variant="ghost" size="sm" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
+            Stop
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={startEditing}
+      className="flex w-full items-center gap-1.5 rounded-xl border border-dashed p-3 text-left text-sm text-muted-foreground transition hover:border-primary/40 hover:text-foreground"
+    >
+      <BotIcon className="size-4" /> Bid automatically, up to a maximum you choose
+    </button>
+  );
+}
+
 function BuyNowButton({ product, a }: { product: ProductDetail; a: AuctionInfo }) {
   const [open, setOpen] = useState(false);
   const buyNow = useBuyNow(product.id);
@@ -386,6 +508,7 @@ export function AuctionPanel({ product }: { product: ProductDetail }) {
             </p>
           )}
           <BidForm product={product} a={a} phase={phase} />
+          {phase === 'live' && <MaxBidControl product={product} a={a} />}
           {phase === 'live' && <BuyNowButton product={product} a={a} />}
           <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
             <CheckCircle2Icon className="mt-0.5 size-3.5 shrink-0" />

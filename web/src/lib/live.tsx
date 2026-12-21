@@ -64,6 +64,7 @@ export function applyBid(qc: QueryClient, ev: BidEvent) {
       amount: ev.amount,
       bidder: ev.bidder,
       isYou: ev.isYou,
+      auto: ev.auto ?? false,
       createdAt: new Date(serverNow()).toISOString(),
     };
     return [row, ...old].sort((x, y) => y.amount - x.amount);
