@@ -59,7 +59,7 @@ interface ProductDetail extends ProductSummary {
   seller: { name: string };
 }
 
-interface Bid { id: number; amount: number; bidder: string /* masked, e.g. "R***h" */; isYou: boolean; createdAt: string }
+interface Bid { id: number; amount: number; bidder: string /* masked, e.g. "R***h" */; isYou: boolean; auto: boolean /* placed by the system from a maximum */; createdAt: string }
 
 interface CartItem { productId: number; title: string; image: string; unitPrice: number; qty: number; stock: number }
 interface Cart { items: CartItem[]; subtotal: number }
@@ -95,6 +95,9 @@ interface SmartFilters { keywords?: string; category?: string /* slug */; minPri
 |---|---|---|---|
 | GET | `/products/:id/bids` | – | `Bid[]`, newest first |
 | POST | `/products/:id/bids` | `{ amount }` | 201 `{ bid: Bid, auction: AuctionInfo }`. Errors: 400 `BID_TOO_LOW` with `nextMinimum`; 409 `AUCTION_CLOSED` or `AUCTION_NOT_STARTED`; 403 `OWN_ITEM`; 401 when logged out |
+| GET | `/products/:id/max-bid` | – | `{ maxBid: number \| null }`: your maximum for proxy bidding |
+| PUT | `/products/:id/max-bid` | `{ maxAmount }` | `{ maxBid, auction: AuctionInfo, placed: Bid[] }`, where `placed` is the bids the system made at once. The system bids the minimum for you whenever you are outbid, up to `maxAmount`. Errors as for a bid; also 400 `BID_TOO_LOW` if you lead and `maxAmount` isn't above your bid |
+| DELETE | `/products/:id/max-bid` | – | `{ maxBid: null }`. Bids already placed stay |
 | POST | `/products/:id/buy-now` | – | 201 `{ order: Order }`. 409 `BUY_NOW_UNAVAILABLE` |
 
 ## Live events (Server-Sent Events)
@@ -105,7 +108,7 @@ Each event has an `id:`; after a dropped connection the browser sends `Last-Even
 | event | data |
 |---|---|
 | `hello` | `{ serverNow }` |
-| `bid` | `{ productId, amount, bidCount, bidder /* masked */, isYou, previousLeaderWasYou, endAt, extended /* anti-snipe fired */, nextMinimum, reserveMet, buyNowAvailable }` |
+| `bid` | `{ productId, amount, bidCount, bidder /* masked */, isYou, previousLeaderWasYou, auto /* from a maximum */, endAt, extended /* anti-snipe fired */, nextMinimum, reserveMet, buyNowAvailable }`. A bid and the automatic answers it triggers arrive as consecutive events |
 | `closed` | `{ productId, status /* sold \| unsold \| bought_now */, amount, winnerIsYou }` |
 | `product` | `{ productId }`: something else changed (admin edit, stock); refetch that product |
 

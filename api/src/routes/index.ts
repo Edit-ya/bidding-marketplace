@@ -26,6 +26,9 @@ routes.get('/products/:id', catalogue.detail);
 // auctions
 routes.get('/products/:id/bids', auctions.listBids);
 routes.post('/products/:id/bids', requireAuth, auctions.placeBid);
+routes.get('/products/:id/max-bid', requireAuth, auctions.getMaxBid);
+routes.put('/products/:id/max-bid', requireAuth, auctions.setMaxBid);
+routes.delete('/products/:id/max-bid', requireAuth, auctions.cancelMaxBid);
 routes.post('/products/:id/buy-now', requireAuth, auctions.buyNow);
 routes.get('/me/bids', requireAuth, auctions.myBids);
 routes.get('/me/wins', requireAuth, auctions.myWins);

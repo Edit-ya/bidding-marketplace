@@ -7,6 +7,7 @@ import { formatINR } from '../utils/money.js';
 import { maskName } from '../utils/mask.js';
 import { emit } from './events.service.js';
 import { createOrder, getOrder } from './orders.service.js';
+import { resolveMaxBids, type MaxBid } from './max-bids.js';
 import { getProductRow, getSummaries, toAuctionInfo } from './products.service.js';
 
 interface AuctionState {
@@ -54,13 +55,107 @@ export function nextMinimum(a: Pick<AuctionState, 'current_amount' | 'starting_p
   return a.current_amount == null ? a.starting_price : a.current_amount + a.min_increment;
 }
 
-export async function placeBid(productId: number, user: AuthUser, amount: number) {
-  if (!Number.isSafeInteger(amount) || amount <= 0) {
-    throw badRequest('BAD_AMOUNT', 'Enter a bid in whole rupees');
+const MAX_INT = 2_147_483_647; // the bids.amount and max_bids.max_amount int columns
+
+function checkAmount(amount: number): void {
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw badRequest('BAD_AMOUNT', 'Enter a bid in whole rupees');
+  if (amount > MAX_INT) throw badRequest('BAD_AMOUNT', 'That bid is too large');
+}
+
+interface NewBid {
+  bidderId: number;
+  amount: number;
+  auto: boolean;
+}
+
+async function loadMaxBids(c: pg.PoolClient, productId: number): Promise<MaxBid[]> {
+  const { rows } = await c.query<{ user_id: number; max_amount: number; updated_at: Date }>(
+    'select user_id, max_amount, updated_at from max_bids where auction_id = $1',
+    [productId],
+  );
+  return rows.map((r) => ({ userId: r.user_id, maxAmount: r.max_amount, updatedAt: r.updated_at }));
+}
+
+/** The bids the system now places for buyers' maximums (see max-bids.ts), given who leads at what. */
+async function autoBids(c: pg.PoolClient, a: AuctionState, leaderId: number | null, amount: number | null): Promise<NewBid[]> {
+  const point = { currentAmount: amount, leaderId, startingPrice: a.starting_price, increment: a.min_increment };
+  return resolveMaxBids(point, await loadMaxBids(c, a.product_id)).map((b) => ({ bidderId: b.userId, amount: b.amount, auto: true }));
+}
+
+/**
+ * Writes bids under the auction's lock (a buyer's bid and/or the automatic answers from maximums),
+ * moves the auction to the last one, applies anti-sniping once, and emits one live event per bid.
+ */
+async function recordBids(c: pg.PoolClient, a: AuctionState, bids: NewBid[]) {
+  const ids = [...new Set(bids.map((b) => b.bidderId))];
+  const { rows: users } = await c.query<{ id: number; name: string }>('select id, name from users where id = any($1)', [ids]);
+  const names = new Map(users.map((u) => [u.id, u.name]));
+
+  const written: (NewBid & { id: number; createdAt: Date })[] = [];
+  for (const b of bids) {
+    const { rows } = await c.query<{ id: number; created_at: Date }>(
+      'insert into bids (auction_id, bidder_id, amount, is_auto) values ($1, $2, $3, $4) returning id, created_at',
+      [a.product_id, b.bidderId, b.amount, b.auto],
+    );
+    written.push({ ...b, id: rows[0].id, createdAt: rows[0].created_at });
   }
-  if (amount > 2_147_483_647) throw badRequest('BAD_AMOUNT', 'That bid is too large'); // the bids.amount int column
+  const last = bids[bids.length - 1];
+  // Anti-sniping: bids in the last 2 minutes push the end back by 2 minutes (once, however many bids this was).
+  const { rows: updRows } = await c.query<{ end_at: Date; bid_count: number }>(
+    `update auctions
+        set current_amount = $2, current_bidder_id = $3, bid_count = bid_count + $4,
+            end_at = case when $5 then end_at + make_interval(secs => $6) else end_at end
+      where product_id = $1
+      returning end_at, bid_count`,
+    [a.product_id, last.amount, last.bidderId, bids.length, a.in_snipe_window, config.auction.antiSnipeExtensionSeconds],
+  );
+  const countBefore = updRows[0].bid_count - bids.length;
+  for (const [i, b] of written.entries()) {
+    const before = i === 0 ? a.current_bidder_id : bids[i - 1].bidderId;
+    await emit(c, 'bid', {
+      productId: a.product_id,
+      amount: b.amount,
+      bidCount: countBefore + i + 1,
+      bidderId: b.bidderId,
+      bidderName: names.get(b.bidderId) ?? '',
+      // nobody is told "you've been outbid" when their own maximum takes the lead back in this same step
+      previousLeaderId: before === last.bidderId ? null : before,
+      auto: b.auto,
+      endAt: updRows[0].end_at.toISOString(),
+      extended: a.in_snipe_window && i === 0,
+      nextMinimum: b.amount + a.min_increment,
+      reserveMet: a.reserve_price == null || b.amount >= a.reserve_price,
+      buyNowAvailable: a.buy_now_price != null && b.amount < a.buy_now_price,
+    });
+  }
+  return written.map((b) => ({ ...b, bidderName: names.get(b.bidderId) ?? '' }));
+}
+
+const bidView = (b: { id: number; amount: number; bidderId: number; bidderName: string; auto: boolean; createdAt: Date }, viewer: AuthUser) => ({
+  id: b.id,
+  amount: b.amount,
+  bidder: maskName(b.bidderName),
+  isYou: b.bidderId === viewer.id,
+  auto: b.auto,
+  createdAt: b.createdAt.toISOString(),
+});
+
+/** The unique (auction_id, amount) constraint is the backstop; the lock means it should never fire. */
+async function withDuplicateGuard<T>(work: () => Promise<T>): Promise<T> {
   try {
-    return await tx(async (c) => {
+    return await work();
+  } catch (err) {
+    if (isPgError(err, PG.uniqueViolation)) {
+      throw conflict('DUPLICATE_BID', 'Someone already bid that amount; refresh and bid higher');
+    }
+    throw err;
+  }
+}
+
+export async function placeBid(productId: number, user: AuthUser, amount: number) {
+  checkAmount(amount);
+  return withDuplicateGuard(() =>
+    tx(async (c) => {
       const a = await lockAuction(c, productId);
       assertOpen(a);
       if (a.seller_id === user.id) throw forbidden('OWN_ITEM', "You can't bid on your own listing");
@@ -70,51 +165,67 @@ export async function placeBid(productId: number, user: AuthUser, amount: number
         throw badRequest('BID_TOO_LOW', `Bid must be at least ${formatINR(minimum)}`, { nextMinimum: minimum });
       }
 
-      const { rows: bidRows } = await c.query<{ id: number; created_at: Date }>(
-        'insert into bids (auction_id, bidder_id, amount) values ($1, $2, $3) returning id, created_at',
-        [productId, user.id, amount],
-      );
-      // Anti-sniping: a bid in the last 2 minutes pushes the end back by 2 minutes.
-      const { rows: updRows } = await c.query<{ end_at: Date; bid_count: number }>(
-        `update auctions
-            set current_amount = $2, current_bidder_id = $3, bid_count = bid_count + 1,
-                end_at = case when $4 then end_at + make_interval(secs => $5) else end_at end
-          where product_id = $1
-          returning end_at, bid_count`,
-        [productId, amount, user.id, a.in_snipe_window, config.auction.antiSnipeExtensionSeconds],
+      // The bid, then any automatic answers from other buyers' maximums, in one transaction.
+      const bids = [{ bidderId: user.id, amount, auto: false }, ...(await autoBids(c, a, user.id, amount))];
+      const written = await recordBids(c, a, bids);
+      const auction = toAuctionInfo(await getProductRow(productId, c), user)!;
+      return { bid: bidView(written[0], user), auction };
+    }),
+  );
+}
+
+/**
+ * Proxy bidding: the buyer sets a maximum and the system bids the minimum for them whenever they are
+ * outbid, up to that maximum. It takes the same lock as a bid, so it is one more participant in the
+ * same queue: a maximum and a manual bid can never interleave.
+ */
+export async function setMaxBid(productId: number, user: AuthUser, maxAmount: number) {
+  checkAmount(maxAmount);
+  return withDuplicateGuard(() =>
+    tx(async (c) => {
+      const a = await lockAuction(c, productId);
+      assertOpen(a);
+      if (a.seller_id === user.id) throw forbidden('OWN_ITEM', "You can't bid on your own listing");
+
+      const leading = a.current_bidder_id === user.id;
+      if (leading && maxAmount <= a.current_amount!) {
+        throw badRequest('BID_TOO_LOW', `Your maximum must be above your current bid of ${formatINR(a.current_amount!)}`, {
+          nextMinimum: nextMinimum(a),
+        });
+      }
+      if (!leading && maxAmount < nextMinimum(a)) {
+        throw badRequest('BID_TOO_LOW', `Your maximum must be at least ${formatINR(nextMinimum(a))}`, {
+          nextMinimum: nextMinimum(a),
+        });
+      }
+      await c.query(
+        `insert into max_bids (auction_id, user_id, max_amount) values ($1, $2, $3)
+         on conflict (auction_id, user_id) do update
+           set max_amount = excluded.max_amount,
+               updated_at = case when max_bids.max_amount = excluded.max_amount then max_bids.updated_at else now() end`,
+        [productId, user.id, maxAmount],
       );
 
-      const row = await getProductRow(productId, c);
-      const auction = toAuctionInfo(row, user)!;
-      await emit(c, 'bid', {
-        productId,
-        amount,
-        bidCount: updRows[0].bid_count,
-        bidderId: user.id,
-        bidderName: user.name,
-        previousLeaderId: a.current_bidder_id,
-        endAt: updRows[0].end_at.toISOString(),
-        extended: a.in_snipe_window,
-        nextMinimum: auction.nextMinimum,
-        reserveMet: auction.reserveMet,
-        buyNowAvailable: auction.buyNowAvailable,
-      });
-      const bid = {
-        id: bidRows[0].id,
-        amount,
-        bidder: maskName(user.name),
-        isYou: true,
-        createdAt: bidRows[0].created_at.toISOString(),
-      };
-      return { bid, auction };
-    });
-  } catch (err) {
-    // Backstop: the UNIQUE (auction_id, amount) constraint. The lock means this should never fire.
-    if (isPgError(err, PG.uniqueViolation)) {
-      throw conflict('DUPLICATE_BID', 'Someone already bid that amount; refresh and bid higher');
-    }
-    throw err;
-  }
+      const bids = await autoBids(c, a, a.current_bidder_id, a.current_amount);
+      const written = bids.length ? await recordBids(c, a, bids) : [];
+      const auction = toAuctionInfo(await getProductRow(productId, c), user)!;
+      return { maxBid: maxAmount, auction, placed: written.map((b) => bidView(b, user)) };
+    }),
+  );
+}
+
+export async function getMaxBid(productId: number, user: AuthUser) {
+  const { rows } = await pool.query<{ max_amount: number }>(
+    'select max_amount from max_bids where auction_id = $1 and user_id = $2',
+    [productId, user.id],
+  );
+  return { maxBid: rows[0]?.max_amount ?? null };
+}
+
+export async function cancelMaxBid(productId: number, user: AuthUser) {
+  // Bids already placed from it stay; the system just stops bidding for this buyer.
+  await pool.query('delete from max_bids where auction_id = $1 and user_id = $2', [productId, user.id]);
+  return { maxBid: null };
 }
 
 export async function buyNow(productId: number, user: AuthUser) {
@@ -219,8 +330,8 @@ export function startCloser(log = console.log): () => void {
 }
 
 export async function listBids(productId: number, viewer?: AuthUser) {
-  const { rows } = await pool.query<{ id: number; amount: number; created_at: Date; bidder_id: number; name: string }>(
-    `select b.id, b.amount, b.created_at, b.bidder_id, u.name
+  const { rows } = await pool.query<{ id: number; amount: number; created_at: Date; bidder_id: number; name: string; is_auto: boolean }>(
+    `select b.id, b.amount, b.created_at, b.bidder_id, u.name, b.is_auto
        from bids b join users u on u.id = b.bidder_id
       where b.auction_id = $1
       order by b.amount desc
@@ -232,6 +343,7 @@ export async function listBids(productId: number, viewer?: AuthUser) {
     amount: r.amount,
     bidder: maskName(r.name),
     isYou: viewer?.id === r.bidder_id,
+    auto: r.is_auto,
     createdAt: r.created_at.toISOString(),
   }));
 }

@@ -33,6 +33,10 @@ export const bidSchema = z.object({
   amount: z.coerce.number().int('Bids are in whole rupees').positive('Enter an amount'),
 });
 
+export const maxBidSchema = z.object({
+  maxAmount: z.coerce.number().int('Bids are in whole rupees').positive('Enter an amount'),
+});
+
 export const cartAddSchema = z.object({
   productId: z.coerce.number().int().positive(),
   qty: z.coerce.number().int().min(1).max(99).default(1),

@@ -460,6 +460,6 @@ describe('bid history', () => {
         expect(text).not.toContain(secret);
       }
     }
-    for (const bid of asAnon.body) expect(Object.keys(bid).sort()).toEqual(['amount', 'bidder', 'createdAt', 'id', 'isYou']);
+    for (const bid of asAnon.body) expect(Object.keys(bid).sort()).toEqual(['amount', 'auto', 'bidder', 'createdAt', 'id', 'isYou']);
   });
 });

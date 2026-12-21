@@ -13,6 +13,7 @@ export interface BidEvent {
   bidderId: number;
   bidderName: string;
   previousLeaderId: number | null;
+  auto: boolean; // placed by the system from the bidder's maximum
   endAt: string;
   extended: boolean;
   nextMinimum: number;
