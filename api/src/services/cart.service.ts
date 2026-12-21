@@ -1,4 +1,4 @@
-import { isPgError, PG, pool, tx } from '../db/pool.js';
+import { isPgError, PG, pool, tx, type Db } from '../db/pool.js';
 import { badRequest, conflict, notFound } from '../middleware/errors.js';
 import { emit } from './events.service.js';
 import { createOrder, getOrder } from './orders.service.js';
@@ -90,7 +90,13 @@ export async function checkout(userId: number, idempotencyKey: string | undefine
           for update of ci`,
         [userId],
       );
-      if (!items.length) throw badRequest('CART_EMPTY', 'Your cart is empty');
+      if (!items.length) {
+        // A concurrent request with the same key held these rows, committed its order and emptied
+        // the cart while we waited for the lock: answer with that order, not "cart empty".
+        const id = await findByKey(userId, idempotencyKey, c); // new statement, new snapshot: sees that commit
+        if (id) return { order: await getOrder(id, userId, c), replayed: true };
+        throw badRequest('CART_EMPTY', 'Your cart is empty');
+      }
 
       const orderId = await createOrder(
         c,
@@ -130,8 +136,8 @@ export async function checkout(userId: number, idempotencyKey: string | undefine
   }
 }
 
-async function findByKey(userId: number, key: string): Promise<number | undefined> {
-  const { rows } = await pool.query<{ id: number }>(
+async function findByKey(userId: number, key: string, db: Db = pool): Promise<number | undefined> {
+  const { rows } = await db.query<{ id: number }>(
     'select id from orders where user_id = $1 and idempotency_key = $2',
     [userId, key],
   );

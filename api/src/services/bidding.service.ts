@@ -58,6 +58,7 @@ export async function placeBid(productId: number, user: AuthUser, amount: number
   if (!Number.isSafeInteger(amount) || amount <= 0) {
     throw badRequest('BAD_AMOUNT', 'Enter a bid in whole rupees');
   }
+  if (amount > 2_147_483_647) throw badRequest('BAD_AMOUNT', 'That bid is too large'); // the bids.amount int column
   try {
     return await tx(async (c) => {
       const a = await lockAuction(c, productId);
