@@ -119,7 +119,7 @@ A comment line `: ping` is sent every 15 s to keep proxies from closing the stre
 | POST | `/cart` | `{ productId, qty }` | `Cart` (adds qty). 409 `OUT_OF_STOCK` with `available` |
 | PUT | `/cart/:productId` | `{ qty }` | `Cart` (sets qty; 0 removes) |
 | DELETE | `/cart/:productId` | – | `Cart` |
-| POST | `/checkout` | – , header `Idempotency-Key: <uuid>` | 201 `{ order: Order }`. The same key returns the same order. 409 `OUT_OF_STOCK` with `productId, available, error: 'Only 1 left of "…"'` |
+| POST | `/checkout` | – , header `Idempotency-Key: <uuid>` | 201 `{ order: Order }`. The same key returns the same order (200 on a repeat). 409 `OUT_OF_STOCK` with `productId, available, error: 'Only 1 left of "…"'` |
 | GET | `/orders` | – | `Order[]`, newest first |
 | POST | `/orders/:id/pay` | `{ name, cardNumber, expiry, cvc }` | `Order` (mocked; takes about 1 s; any 16-digit number works) |
 | GET | `/me/wins` | – | `{ product: ProductSummary, amount, closedAt, order: { id, status } }[]` |

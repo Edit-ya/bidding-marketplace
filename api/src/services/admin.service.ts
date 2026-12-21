@@ -126,7 +126,9 @@ export async function updateProduct(admin: AuthUser, id: number, input: ProductI
 
     await c.query(
       `update products set category_id = $2, title = $3, description = $4, specs = $5, images = $6, tags = $7,
-              listing_type = $8, price = $9, stock = $10, updated_at = now(),
+              -- an auction keeps its stock (0 once sold); one converted from fixed price starts at 1
+              stock = case when $8 = 'fixed' then $10 when listing_type = 'auction' then stock else 1 end,
+              listing_type = $8, price = $9, updated_at = now(),
               embedding = null, embedding_model = null   -- re-embedded in the background
         where id = $1`,
       [
@@ -139,7 +141,7 @@ export async function updateProduct(admin: AuthUser, id: number, input: ProductI
         input.tags,
         input.listingType,
         input.listingType === 'fixed' ? input.price : null,
-        input.listingType === 'fixed' ? input.stock : 1,
+        input.stock,
       ],
     );
     await emit(c, 'product', { productId: id });

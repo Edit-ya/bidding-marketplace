@@ -111,7 +111,7 @@ export async function placeBid(productId: number, user: AuthUser, amount: number
   } catch (err) {
     // Backstop: the UNIQUE (auction_id, amount) constraint. The lock means this should never fire.
     if (isPgError(err, PG.uniqueViolation)) {
-      throw conflict('BID_TOO_LOW', 'Someone already bid that amount', {});
+      throw conflict('DUPLICATE_BID', 'Someone already bid that amount; refresh and bid higher');
     }
     throw err;
   }

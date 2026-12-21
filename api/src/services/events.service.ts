@@ -67,6 +67,9 @@ export function forViewer(type: EventType, payload: EventMap[EventType], userId?
 interface Client {
   res: Response;
   userId?: number;
+  /** while missed events are being replayed, live ones wait here so none slip through the gap */
+  pending?: EventRow[];
+  lastSentId: bigint;
 }
 
 /** Fans committed events out to every open SSE connection. One per API process. */
@@ -102,10 +105,17 @@ class LiveHub {
   private async deliver(id?: string): Promise<void> {
     if (!id || this.clients.size === 0) return;
     const { rows } = await pool.query<EventRow>('select id, type, payload from events where id = $1', [id]);
-    if (rows[0]) for (const c of this.clients) this.send(c, rows[0]);
+    if (!rows[0]) return;
+    for (const c of this.clients) {
+      if (c.pending) c.pending.push(rows[0]);
+      else this.send(c, rows[0]);
+    }
   }
 
   private send(c: Client, row: EventRow): void {
+    const id = BigInt(row.id);
+    if (id <= c.lastSentId) return; // already sent during a replay
+    c.lastSentId = id;
     const data = forViewer(row.type, row.payload, c.userId);
     c.res.write(`id: ${row.id}\nevent: ${row.type}\ndata: ${JSON.stringify(data)}\n\n`);
   }
@@ -123,16 +133,25 @@ class LiveHub {
       'X-Accel-Buffering': 'no',
     });
     res.write(`retry: 2000\nevent: hello\ndata: ${JSON.stringify({ serverNow: Date.now() })}\n\n`);
-    const client: Client = { res, userId };
-    if (lastEventId && /^\d+$/.test(lastEventId)) {
-      const { rows } = await pool.query<EventRow>(
-        'select id, type, payload from events where id > $1 order by id limit 500',
-        [lastEventId],
-      );
-      for (const row of rows) this.send(client, row);
-    }
+    const replayFrom = lastEventId && /^\d+$/.test(lastEventId) ? lastEventId : undefined;
+    // Join the live list first (buffering), then replay, then flush: an event that commits while
+    // the replay query runs is either in the replay or in the buffer, and never sent twice.
+    const client: Client = { res, userId, pending: replayFrom ? [] : undefined, lastSentId: 0n };
     this.clients.add(client);
     res.on('close', () => this.clients.delete(client));
+    if (replayFrom) {
+      try {
+        const { rows } = await pool.query<EventRow>(
+          'select id, type, payload from events where id > $1 order by id limit 500',
+          [replayFrom],
+        );
+        for (const row of rows) this.send(client, row);
+      } finally {
+        const buffered = client.pending ?? [];
+        client.pending = undefined;
+        for (const row of buffered) this.send(client, row);
+      }
+    }
   }
 
   async stop(): Promise<void> {
