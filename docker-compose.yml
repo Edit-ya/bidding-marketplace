@@ -1,0 +1,84 @@
+# docker compose up        ->  http://localhost:3000
+#
+# db   Postgres 16 with pgvector
+# llm  llama.cpp's OpenAI-compatible server (CPU). Its first start downloads the model (~1.1 GB);
+#      until it is ready, smart search and bid guidance use their non-AI fallbacks.
+# app  the API, which also serves the web app. Migrates and seeds demo data on first start.
+#
+# No .env is needed. ${...} values can be overridden from the shell or a .env file next to this
+# file, e.g. APP_PORT=8000, or AI_PROVIDER=gemini with GEMINI_API_KEY=...
+
+services:
+  db:
+    image: docker.io/pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: marketplace
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: the socket check also passes while Postgres runs its temporary first-init server.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "marketplace"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  llm:
+    image: ghcr.io/ggml-org/llama.cpp:server-b13559 # pinned build; listens on 0.0.0.0:8080 (set by the image)
+    command:
+      - --hf-repo
+      - Qwen/Qwen2.5-1.5B-Instruct-GGUF:Q4_K_M
+      - --alias
+      - qwen2.5-1.5b-instruct
+      - --ctx-size
+      - "4096"
+    environment:
+      LLAMA_CACHE: /models # the downloaded model is kept in the llm-models volume
+    volumes:
+      - llm-models:/models
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30m # the first start downloads the model
+    restart: unless-stopped
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+      # Not waiting for llm on purpose: the app starts at once and its AI features fall back until the model is up.
+    ports:
+      - "${APP_PORT:-3000}:4000"
+    environment:
+      PORT: 4000
+      DATABASE_URL: postgres://postgres:postgres@db:5432/marketplace
+      JWT_SECRET: ${JWT_SECRET:-dev-only-change-me}
+      SEED_ON_BOOT: "true"
+      AI_PROVIDER: ${AI_PROVIDER:-local}
+      LLM_BASE_URL: http://llm:8080/v1
+      LLM_MODEL: qwen2.5-1.5b-instruct
+      AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-15000} # the model shares the container VM's CPU; slower than running natively
+      EMBEDDINGS_PROVIDER: ${EMBEDDINGS_PROVIDER:-local}
+      MODELS_DIR: /app/models # the embedding model (~23 MB), kept in the app-models volume
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      GEMINI_EMBED_MODEL: ${GEMINI_EMBED_MODEL:-gemini-embedding-001}
+    volumes:
+      - app-models:/app/models
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    restart: unless-stopped
+
+volumes:
+  db-data:
+  llm-models:
+  app-models:
