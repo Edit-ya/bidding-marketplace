@@ -1,0 +1,181 @@
+# Bidly: catalogue and live auctions, with AI search that runs locally
+
+A marketplace where sellers list items at a fixed price or as timed auctions, and buyers browse, bid in real time, check out a cart, and pay for what they win.
+Smart search, similar items and price guidance run on a **local** model by default (llama.cpp + a 1.5B model on a laptop CPU, no GPU and no API key needed). The same features can switch to a hosted model (Gemini) through `.env` alone.
+
+**Stack:** TypeScript end to end: React 19 + Vite + Tailwind/shadcn-style UI · Node + Express 5 · Postgres 16 + pgvector · llama.cpp `llama-server` · Transformers.js (ONNX) · Server-Sent Events · Vitest + Supertest against a real database.
+
+---
+
+## Quick start (Docker)
+
+```bash
+docker compose up --build
+```
+
+Open **http://localhost:3000**. The first start downloads the chat model (about 1.1 GB) into a Docker volume. **The app is usable straight away.** Until the model is ready, smart search says it is unavailable and shows keyword results instead. Later starts are offline.
+
+| Demo account | Password | Role |
+|---|---|---|
+| `admin@demo.test` | `password123` | seller / admin |
+| `buyer1@demo.test` | `password123` | buyer |
+| `buyer2@demo.test` | `password123` | buyer |
+
+The seed contains 36 products in 6 categories, and **5 auctions ending 4 to 9 minutes after the first start**. They include one whose reserve won't be met, one with Buy-Now, and one with bidding already under way. To get fresh short auctions again (before a demo, say):
+
+```bash
+docker compose exec app npm run reseed -w api
+```
+
+`APP_PORT=8080 docker compose up` changes the port. To use Gemini instead of the local model: `AI_PROVIDER=gemini GEMINI_API_KEY=… docker compose up`.
+These settings can also go in a `.env` file next to `docker-compose.yml`; none is required.
+
+In Docker a smart search may take up to 15 s (`AI_TIMEOUT_MS`) before it falls back to keywords, because the model shares the container VM's CPU. The app warms the model up as soon as it has loaded, so the first search isn't the slow one. On a slow machine, `AI_TIMEOUT_MS=20000 docker compose up` gives it longer.
+`docker compose down -v` deletes the database and the downloaded models. Podman works the same way: `podman compose up --build`, which needs the `docker-compose` binary.
+
+## Running without Docker
+
+Needs Node 22.12+ and Postgres 16 with the `vector` extension, for example `docker run -d -p 5432:5432 -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=marketplace pgvector/pgvector:pg16`. That matches the URLs in `.env.example`. If port 5432 is taken, map another and change the URLs.
+
+```bash
+npm install
+cp .env.example .env          # then set DATABASE_URL (and TEST_DATABASE_URL for tests)
+npm run db:reset              # schema + demo data + embeddings
+npm run dev                   # API on :4000, web on http://localhost:5173
+```
+
+**Local chat model:**
+1. Download a llama.cpp build from its [releases page](https://github.com/ggml-org/llama.cpp/releases) (Windows: `llama-…-bin-win-cpu-x64.zip`, 28 MB, no installer).
+2. Run:
+
+   ```bash
+   llama-server -hf Qwen/Qwen2.5-1.5B-Instruct-GGUF:Q4_K_M --port 8080 -c 4096 --alias qwen2.5-1.5b-instruct
+   ```
+
+Anything that speaks the OpenAI API also works (Ollama, LM Studio, vLLM): change only `LLM_BASE_URL` and `LLM_MODEL`.
+
+**Tests:** `npm test`. They run against `TEST_DATABASE_URL`, create that database if it doesn't exist, and wipe it. No model is needed: AI tests use fakes, including ones that hang or return bad JSON.
+
+---
+
+## Architecture
+
+```
+ browser (React)  ── REST ──►  Express API  ── SQL ──►  Postgres + pgvector
+       ▲                        │  ▲                      │
+       └──── SSE (live) ◄───────┘  └── LISTEN/NOTIFY ◄────┘  (events outbox, NOTIFY on commit)
+                                │
+                                ├──► chat model: llama-server (local, OpenAI API) | Gemini
+                                └──► embeddings: all-MiniLM-L6-v2 in-process (ONNX) | Gemini
+       browser ──► on-device search: same embedding model in the tab (WASM) + optional Qwen2.5 0.5B (WebGPU)
+```
+
+- **One API process** serves the REST API, the SSE stream and the static web app, and runs the **auction closer** (every second, and at startup).
+- **Code layout:** `routes → controllers → services → SQL`.
+  - Controllers only parse input (zod) and shape output.
+  - Services own the business rules and the SQL.
+  - There is no ORM, so locks and constraints stay visible.
+- **The database enforces the rules that must never break,** so a bug in application code can't violate them:
+  - `CHECK (stock >= 0)`;
+  - `UNIQUE (auction_id, amount)` on bids;
+  - at most one winning order per auction (a partial unique index);
+  - one order per checkout idempotency key.
+
+```
+api/
+  migrations/001_init.sql     schema + constraints
+  src/routes/index.ts         every endpoint in one file
+  src/controllers/            HTTP in/out
+  src/services/               bidding, cart/checkout, orders, products, events (SSE), admin, auth
+  src/services/ai/            provider interface, llama-server + Gemini providers, search, similar, guidance
+  src/seed/                   demo data (relative auction times) + generated SVG images
+  test/                       Vitest + Supertest, real Postgres
+web/src/                      React app (pages, features, ui components)
+docs/API.md                   API contract · docs/benchmark.md: local vs hosted measurements
+```
+
+## Bidding: why it can't go wrong under load
+
+`POST /api/products/:id/bids` runs as **one transaction**:
+
+1. **Lock the auction row:** `SELECT … FOR UPDATE`. Every bid, Buy-Now and close for that auction now takes turns.
+2. **Read it with the database clock** (`clock_timestamp()`). Reject if the status isn't `open` **or the end time has passed, even if the closer hasn't run yet**. Also reject if it hasn't started, or if the bidder is the seller.
+3. **Minimum:** the starting price for the first bid, otherwise the current bid plus the increment. A lower bid gets `400 "Bid must be at least ₹12,500"` and the minimum.
+4. Insert the bid and update the current amount, leader and bid count.
+5. **Anti-sniping:** a bid with less than 2 minutes left moves `end_at` back by 2 minutes.
+6. Write a `bid` event to the **events outbox** in the same transaction, then commit.
+
+**Two identical bids at the same moment:** the second waits for the lock. When it gets it, the first bid has already raised the minimum, so it is rejected. `UNIQUE (auction_id, amount)` is a second, independent guarantee. The test suite fires 10 identical bids in parallel and expects exactly one to be accepted.
+
+**Closing:** every second, the closer finds open auctions whose end time has passed. It closes each in its own transaction:
+- It uses `FOR UPDATE SKIP LOCKED`: if a bid holds the row right now, it skips it and tries again next tick.
+- It **re-checks the end time under the lock**, because that bid may have extended it.
+- Reserve met → `sold`, with a `pending_payment` order for the winner. Otherwise → `unsold`.
+
+Bids and the closer take the same lock, so a last-second bid either lands and extends the auction, or arrives after the close and is rejected. Several API instances could run the closer safely, because SKIP LOCKED plus the one-win-per-auction index rule out double closes.
+
+**Buy-Now:** available while the auction is open and the current bid is below the Buy-Now price. It takes the same lock, re-checks, closes the auction as `bought_now` and creates the order.
+
+**Privacy:** bidder names are masked on the server ("Rohan Mehta" → "R\*\*\*a"). Live events are personalised per connection (`isYou`, `previousLeaderWasYou`, `winnerIsYou`), so user ids and full names never reach other browsers.
+
+**Clock:** every response carries `X-Server-Now`. The browser computes its offset from that, so countdowns are right even when the laptop's clock is wrong. The server is always the judge of whether a bid was on time.
+
+## Live updates: Server-Sent Events with an outbox
+
+- **Why SSE:** updates flow only from server to browser, and bids are ordinary POSTs. SSE runs over plain HTTP, reconnects by itself, and needs no library on either side. WebSockets would add a two-way protocol nothing here needs; polling would waste requests and only just meet the 2-second target.
+- **Events are rows** in an `events` table, written in the same transaction as the change.
+  - A trigger calls `pg_notify`, which Postgres delivers **only when the transaction commits**, so a rolled-back bid is never broadcast.
+  - Each SSE message carries the row id. A reconnecting browser sends `Last-Event-ID` and receives what it missed.
+  - The same channel lets several API instances share updates.
+
+## Cart and checkout: no overselling
+
+- Checkout locks the cart rows, then takes stock with `UPDATE products SET stock = stock - $qty WHERE id = $id AND stock >= $qty`.
+  - If no row comes back, the whole checkout rolls back with "Only N left".
+  - Two buyers racing for the last unit can't both win, and `CHECK (stock >= 0)` is the backstop. A test runs five parallel buyers for one unit and expects one order.
+- The browser sends an `Idempotency-Key` per checkout. A double click or a retried request returns the first order instead of creating a second.
+- **Payment is simulated:** any 16-digit card number, about a 1-second delay, then the order is `paid`. Won auctions appear under **Account → My wins** with **Pay now**.
+
+## AI features
+
+| Feature | What it does | When the model is unavailable |
+|---|---|---|
+| **Natural-language search** ✨ | "red leather sofa under 50k" → the LLM returns filters as JSON `{keywords, category, listingType, minPrice, maxPrice}` → results are ranked by meaning (pgvector cosine) inside those filters. The filters show as removable chips | Keyword search (any word), with a notice. Never invented results |
+| **Similar items** | Nearest neighbours by embedding on the product page | Other items in the same category |
+| **"Is this a fair price?"** | The model compares the item with the 6 most similar real listings (fixed prices, final auction prices, live bids) and returns `{verdict, reasoning, comparedIds}`. **An id it invents fails validation.** The UI links the compared items so the buyer can check | "Price guidance is unavailable right now" |
+| **On-device search** 📱 | Pick **On-device** in the search box. The tab loads the *same* 23 MB embedding model from this app (not a CDN), embeds the query with WebAssembly and ranks the product vectors locally. **Load Qwen2.5 0.5B** adds the filter step in the browser too: WebLLM on WebGPU, in a worker, with the server's own prompt and JSON schema (`GET /api/search/spec`). The weights (about 270 MB) come from Hugging Face on first use and stay in the browser cache. The panel shows the time of each step and "AI server calls: 0" | No WebGPU: meaning search only, without filters. The AI services aren't involved, so this mode keeps working with them stopped |
+
+**On-device, measured** (laptop Intel Iris Xe iGPU, Edge):
+- Meaning search: the query is embedded in 6–140 ms and ranked in under 2 ms. The 23 MB model loads in a few seconds on first use.
+- Qwen2.5 0.5B filter step:
+  - First visit: about 80 s, mostly the download.
+  - Later visits: about 14 s to load from the browser cache and compile the JSON grammar.
+  - Then about 5 s per query: about 1.6 s prefill plus about 30 output tokens at about 8.5 tokens/s.
+- It got all 5 test queries right, e.g. "running shoes under 5000" → Fashion, under ₹5,000; "vintage camera auction" → Electronics, auctions only.
+- On this laptop the server's 1.5B model on CPU is still faster, at 2–3.5 s. The on-device mode shows the whole pipeline can run on the device and that both sides use the same prompt, schema and embedding file. On a phone, it is the meaning search that is cheap enough to always use.
+
+**Models (all open, Apache-2.0):**
+- **Chat:** Qwen2.5-1.5B-Instruct (Q4_K_M, 1.1 GB), served by llama.cpp's `llama-server`. I chose it over Ollama because it is the same engine without a 1.4 GB installer, and because it compiles a JSON schema into a grammar.
+- **Embeddings:** all-MiniLM-L6-v2 (quantized ONNX, 23 MB), run inside the API with Transformers.js. One file serves the server index and the browser, so their vectors match.
+
+**Swapping providers:** features depend on two small interfaces, `ChatProvider.completeJson()` and `EmbeddingProvider.embed()`, never on a vendor SDK.
+- `AI_PROVIDER=local|gemini` and `EMBEDDINGS_PROVIDER=local|gemini` pick the implementation.
+- Each product row records which embedding model produced its vector. Search only compares vectors from the active model, and products are re-embedded in the background after a switch.
+
+**Reliable JSON from a small model:**
+1. **Constrained decoding.** The request carries a JSON schema. llama-server turns it into a grammar, so tokens that would break the schema are never sampled; Gemini's structured output does the same. Allowed values, such as category slugs, are enums built from the database.
+2. **Temperature 0,** and a short prompt with four worked examples.
+3. **zod validation** of the result. If it fails, one retry that includes the validation error, then the fallback.
+4. **Check the model against the data.** The model's category is only a hint. If the single closest product by embedding is in another category, the hint is dropped. Example: the model files "running shoes" under sports, but the shop lists them under fashion; without this check, the filter would hide the right item.
+5. **Timeouts:** every call gives up after `AI_TIMEOUT_MS` (8 s natively, 15 s in Docker), and the feature falls back. The rest of the app never waits on a model. The app sends one warm-up request once the model answers, so its prompt is already cached when the first shopper searches.
+
+**Local vs hosted (measured; method and per-query misses in [docs/benchmark.md](docs/benchmark.md)):** _filled in from the benchmark run_.
+
+## Trade-offs and what I'd do with another week
+
+- **Framework:** FastAPI would have been just as good. I chose TypeScript for one language and shared shapes across the stack. The correctness guarantees come from Postgres, not from the framework.
+- **One API process** runs the closer and the SSE hub. For several instances: SSE already fans out through LISTEN/NOTIFY, and the closer is safe to run in each one (SKIP LOCKED). I'd still move the closer to a single leader (an advisory lock) to save work. I'd also put the outbox behind a durable queue if consumers other than browsers appeared.
+- **Auth** is a JWT in an httpOnly cookie, with no refresh tokens or CSRF tokens. SameSite=Lax covers the demo; production would add CSRF tokens on state-changing routes and rate limiting on login and bids.
+- **Search** ranks all products exactly; that is fine for thousands. Beyond that: an HNSW index per embedding model, and hybrid ranking (full-text + vector, reciprocal rank fusion).
+- **Payments** are simulated. A real gateway would confirm by webhook, and unpaid wins would expire and go to the next bidder.
+- **Next:** proxy (automatic) bidding; seller accounts separate from admin; image uploads; email notifications from the outbox; a service worker so on-device search also works with the network off.
