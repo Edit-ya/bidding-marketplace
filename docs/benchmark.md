@@ -9,7 +9,8 @@ Embeddings are local (Xenova/all-MiniLM-L6-v2) in every run, so only the chat mo
 | gemini | gemini-2.5-flash | 17/20 (85%) | 3 | 16/20 (80%) | 20/20 (100%) | 20/20 (100%) | 19/20 (95%) | 16/20 (80%) | 20/20 (100%) | 2.0 s | 5.0 s |
 
 Latency is the whole `/search/smart` pipeline (model call + query embedding + pgvector ranking).
-All four filter columns score the model's raw answer, before the app's checks. The app then drops a category the embedding index disagrees with, and a price that isn't written in the query. That is why "top 3" can be right when a filter was wrong.
+All four filter columns score the model's raw answer, before the app's checks. The app then drops a category the embedding index disagrees with and a price that isn't written in the query, and takes the listing type from the query's words. That is why "top 3" can be right when a filter was wrong.
+The listing-type check was added after an earlier run, where the local model's "fixed" for "old coins to bid on" (one of these 20 queries) put the expected auction outside the top 3. So the local model's 20/20 in top 3 counts a fix written for a query in this set; the run before it had 19/20.
 
 ## Misses: local (qwen2.5-1.5b-instruct)
 

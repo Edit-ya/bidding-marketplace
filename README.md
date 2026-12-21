@@ -83,16 +83,42 @@ Anything that speaks the OpenAI API also works (Ollama, LM Studio, vLLM): change
 
 ```
 api/
-  migrations/001_init.sql     schema + constraints
+  migrations/                 001_init.sql: schema + constraints · 002_max_bids.sql: proxy bidding
   src/routes/index.ts         every endpoint in one file
   src/controllers/            HTTP in/out
-  src/services/               bidding, cart/checkout, orders, products, events (SSE), admin, auth
+  src/services/               bidding (+ max-bids.ts, the proxy ladder), cart/checkout, orders, products, events (SSE), admin, auth
   src/services/ai/            provider interface, llama-server + Gemini providers, search, similar, guidance
   src/seed/                   demo data (relative auction times) + generated SVG images
   test/                       Vitest + Supertest, real Postgres
 web/src/                      React app (pages, features, ui components)
 docs/API.md                   API contract · docs/benchmark.md: local vs hosted measurements
 ```
+
+## Data model
+
+```
+categories ─< products >─ users (seller)
+                 │ 1:1
+              auctions ─< bids >─ users          (is_auto: placed from a maximum)
+                 └──────< max_bids >─ users      (one maximum per buyer per auction)
+users ─< cart_items >─ products
+users ─< orders ─< order_items >─ products       (source: cart | buy_now | auction_win)
+events                                           (outbox; a trigger NOTIFYs on insert)
+```
+
+Money is whole rupees in `int` columns, never floats. Each table and what the database itself guarantees:
+
+| Table | Holds | Enforced by Postgres |
+|---|---|---|
+| `users` | buyers and the admin, bcrypt hash, role | email unique and lower-case; role `buyer` or `admin` |
+| `categories` | 6 categories; their slugs are the enum the AI may answer with | unique slug and name |
+| `products` | every listing: `listing_type` (`fixed` or `auction`), price, stock, `specs` (jsonb), images, tags, `embedding` + `embedding_model`, a generated full-text `search` column | `stock >= 0`; a fixed listing has a price |
+| `auctions` | one row per auction product: starting price, reserve, increment, Buy-Now price, start and end; current amount, leader, bid count; status (`open`, `sold`, `unsold`, `bought_now`) and winner | end after start; reserve ≥ starting price; Buy-Now above the start and not below the reserve; amount and leader are set together |
+| `bids` | every accepted bid; `is_auto` marks the ones placed from a maximum | `UNIQUE (auction_id, amount)` |
+| `max_bids` | proxy bidding: a buyer's maximum for an auction; `updated_at` breaks ties | one per buyer per auction (primary key) |
+| `cart_items` | quantity per buyer and product | `qty > 0`; one row per buyer and product |
+| `orders`, `order_items` | `pending_payment` → `paid`, total, idempotency key; each item keeps its unit price and where it came from | `UNIQUE (user_id, idempotency_key)`; at most one `buy_now`/`auction_win` item per product (partial unique index) |
+| `events` | the outbox: `bid` and `closed` events with their payload | a trigger calls `pg_notify` on insert |
 
 ## Bidding: why it can't go wrong under load
 
@@ -101,9 +127,9 @@ docs/API.md                   API contract · docs/benchmark.md: local vs hosted
 1. **Lock the auction row:** `SELECT … FOR UPDATE`. Every bid, Buy-Now and close for that auction now takes turns.
 2. **Read it with the database clock** (`clock_timestamp()`). Reject if the status isn't `open` **or the end time has passed, even if the closer hasn't run yet**. Also reject if it hasn't started, or if the bidder is the seller.
 3. **Minimum:** the starting price for the first bid, otherwise the current bid plus the increment. A lower bid gets `400 "Bid must be at least ₹12,500"` and the minimum.
-4. Insert the bid and update the current amount, leader and bid count.
-5. **Anti-sniping:** a bid with less than 2 minutes left moves `end_at` back by 2 minutes.
-6. Write a `bid` event to the **events outbox** in the same transaction, then commit.
+4. Insert the bid, plus any [automatic answers](#proxy-bidding-a-maximum-that-bids-for-you) from other buyers' maximums, and update the current amount, leader and bid count.
+5. **Anti-sniping:** a bid with less than 2 minutes left moves `end_at` back by 2 minutes (once per request, however many automatic bids it set off).
+6. Write a `bid` event per bid to the **events outbox** in the same transaction, then commit.
 
 **Two identical bids at the same moment:** the second waits for the lock. When it gets it, the first bid has already raised the minimum, so it is rejected. `UNIQUE (auction_id, amount)` is a second, independent guarantee. The test suite fires 10 identical bids in parallel and expects exactly one to be accepted.
 
@@ -115,6 +141,16 @@ docs/API.md                   API contract · docs/benchmark.md: local vs hosted
 Bids and the closer take the same lock, so a last-second bid either lands and extends the auction, or arrives after the close and is rejected. Several API instances could run the closer safely, because SKIP LOCKED plus the one-win-per-auction index rule out double closes.
 
 **Buy-Now:** available while the auction is open and the current bid is below the Buy-Now price. It takes the same lock, re-checks, closes the auction as `bought_now` and creates the order.
+- **It skips the cart on purpose.** Putting an auction item in a cart would reserve nothing: other people could keep bidding, or someone else could Buy-Now first. So Buy-Now ends the auction at once and creates a `pending_payment` order, and the buyer goes straight to the payment screen. Auction wins work the same way (**Account → My wins → Pay now**). The cart holds only fixed-price items.
+
+### Proxy bidding: a maximum that bids for you
+
+A buyer can set a maximum instead of watching the auction (`PUT /api/products/:id/max-bid`). Whenever someone outbids them, the server bids the minimum for them, up to that maximum. Other buyers see the bids (tagged "auto"), never the maximum.
+
+- **Same rules, same transaction.** The automatic answers are computed under the auction's row lock, inside the transaction of the bid that set them off. Each is the current bid plus the increment, like a typed bid, and goes through the same `UNIQUE (auction_id, amount)` constraint. There is no background job, so a bid and the answers to it are committed (and broadcast) together, or not at all.
+- **Two maximums against each other** would climb one increment at a time, maybe thousands of steps. `max-bids.ts` works out where that climb ends in closed form and writes only its last two steps: the runner-up's highest bid, then the leader's answer. The result is exactly what step-by-step bidding would give. Usually the higher maximum leads, one increment above the runner-up's last bid. Every bid must be a full increment higher, so two maximums less than one increment apart are decided by who reaches the last step either can afford (eBay instead lets the final bid fall between increments).
+- **Checked against a simulation:** a unit test compares the closed form with a step-by-step simulation on 20,000 random auctions. API tests cover proxy vs typed bids, two maximums, the validation rules, cancelling, anti-sniping firing once, and maximums and typed bids racing in parallel.
+- **Setting a maximum** may bid at once, if you aren't leading. A maximum must reach the next minimum, or exceed your own bid if you are leading. Cancelling stops future answers and leaves bids already placed.
 
 **Privacy:** bidder names are masked on the server ("Rohan Mehta" → "R\*\*\*a"). Live events are personalised per connection (`isYou`, `previousLeaderWasYou`, `winnerIsYou`), so user ids and full names never reach other browsers.
 
@@ -173,7 +209,7 @@ Bids and the closer take the same lock, so a last-second bid either lands and ex
 4. **Check the model against the data and the query.** Each filter must be backed by something real, otherwise it is dropped:
    - **Category:** kept only if the single closest product by embedding is in that category. Example: the model files "running shoes" under sports, but the shop lists them under fashion; without this check, the filter would hide the right item.
    - **Price:** kept only if that amount is written in the query. "smartwatch under 20k" once came back with `minPrice: 50000`.
-   - **Listing type:** follows the prompt's own rule, checked in code. "auction"/"bid" means auction, "buy now"/"fixed price" means fixed, and nothing means any. The 1.5B model answered "fixed" for "old coins to bid on" and "auction" for "retro toys for collectors".
+   - **Listing type:** decided by code from the query's words, not by the model. "auction"/"bid" means auction, "buy now"/"fixed price" means fixed, and nothing means any. That is the rule the prompt gives the model, but the 1.5B model answered "fixed" for "old coins to bid on" and "auction" for "retro toys for collectors".
    - Both the server and the on-device search apply these checks.
 5. **Timeouts:** every call gives up after `AI_TIMEOUT_MS` (8 s natively, 15 s in Docker), and the feature falls back. The rest of the app never waits on a model. The app sends one warm-up request once the model answers, so its prompt is already cached when the first shopper searches.
 
@@ -185,7 +221,7 @@ Bids and the closer take the same lock, so a last-second bid either lands and ex
 | **Hosted** Gemini 2.5 Flash | 17/20; 3 fell back (two HTTP 503 "high demand", one past the 8 s deadline) | 16/20 (16 of the 17 it answered) | 20/20 | 2.0 s / 5.0 s |
 
 - The hosted model is more accurate on the raw answer. The local one mostly gets the category wrong, and often guesses "furniture".
-- What the shopper sees is just as good locally (20/20), because the app checks the answer against the data and the query. It drops a category the nearest products disagree with, and a price that isn't in the query. For example, "smartwatch under 20k" came back with `minPrice: 50000`, and the app dropped it.
+- What the shopper sees is just as good locally (20/20), because the app checks the answer against the data and the query. To be fair: it was 19/20 before the listing-type check, which I added after "old coins to bid on", one of these queries, came back as "fixed". It drops a category the nearest products disagree with, and a price that isn't in the query. For example, "smartwatch under 20k" came back with `minPrice: 50000`, and the app dropped it.
 - The local model also needs no key, costs nothing per query, and keeps queries on the machine.
 - The hosted run also shows why every AI call has a deadline and a fallback: 3 of Gemini's 20 calls failed, and those searches still returned keyword results.
 
@@ -196,4 +232,4 @@ Bids and the closer take the same lock, so a last-second bid either lands and ex
 - **Auth** is a JWT in an httpOnly cookie, with no refresh tokens or CSRF tokens. SameSite=Lax covers the demo; production would add CSRF tokens on state-changing routes and rate limiting on login and bids.
 - **Search** ranks all products exactly; that is fine for thousands. Beyond that: an HNSW index per embedding model, and hybrid ranking (full-text + vector, reciprocal rank fusion).
 - **Payments** are simulated. A real gateway would confirm by webhook, and unpaid wins would expire and go to the next bidder.
-- **Next:** proxy (automatic) bidding; seller accounts separate from admin; image uploads; email notifications from the outbox; a service worker so on-device search also works with the network off.
+- **Next:** seller accounts separate from admin; image uploads; email notifications from the outbox; a service worker so on-device search also works with the network off.
