@@ -5,7 +5,7 @@
 // The server only supplies data: the vector index and the product cards for the winning ids.
 import { api } from '@/lib/api';
 import type { ProductSummary, SmartFilters } from '@/lib/types';
-import { embed } from './embedder';
+import { embed, EMBEDDING_MODEL } from './embedder';
 import { completeJson, llmReady } from './llm';
 
 interface IndexItem {
@@ -28,7 +28,6 @@ let specPromise: Promise<Spec> | null = null;
 const getIndex = () => (indexPromise ??= api.get<{ model: string; items: IndexItem[] }>('/embeddings/index'));
 const getSpec = () => (specPromise ??= api.get<Spec>('/search/spec'));
 
-/** Drop the cached index (after an admin edit, say). */
 /**
  * One throwaway request with the real prompt and schema. WebLLM compiles the JSON schema into a
  * grammar on first use (about 15 s on a laptop iGPU), so this moves that wait into "Load".
@@ -38,6 +37,7 @@ export async function warmUpLlm(): Promise<void> {
   await completeJson(spec.system, 'warm up', spec.jsonSchema);
 }
 
+/** Drop the cached index (after an admin edit, say). */
 export function resetOnDeviceIndex() {
   indexPromise = null;
 }
@@ -101,6 +101,13 @@ function rank(items: { item: IndexItem; score: number }[], f: SmartFilters, floo
 
 export async function onDeviceSearch(query: string, opts: { useLlm: boolean }): Promise<OnDeviceResult> {
   const [index, spec] = await Promise.all([getIndex(), getSpec()]);
+  // Vectors from another model (EMBEDDINGS_PROVIDER=gemini) can't be compared with this one's.
+  if (index.model !== EMBEDDING_MODEL) {
+    throw new Error(
+      `On-device search needs the catalogue indexed with ${EMBEDDING_MODEL}, but this server uses ${index.model}. ` +
+        'Set EMBEDDINGS_PROVIDER=local on the server.',
+    );
+  }
   const categories = new Set(index.items.map((i) => i.category));
 
   let filters: SmartFilters = { keywords: query };
