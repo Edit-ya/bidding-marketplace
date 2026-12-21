@@ -189,7 +189,7 @@ A buyer can set a maximum instead of watching the auction (`PUT /api/products/:i
   - Then 4–5 s per query: about 1.6 s prefill plus about 30 output tokens at about 8.5 tokens/s.
 - **The benchmark's 20 queries, same grading**, run in headless Edge on the same GPU:
   - Valid JSON 20/20. Category right on 17/20, better than the 1.5B's 15/20.
-  - Expected item in the top 3 on **20/20**. The model call takes 4.1 s p50.
+  - Expected item in the top 3 on **20/20**. The model call takes 4.0 s p50 (same scores when re-run after the listing-type check).
   - The raw answers are weak: all four filters right on only 5/20. The 0.5B model copies "under 50,000" from a prompt example into 14 answers.
   - The app's price check drops any price that isn't written in the query, and that is what makes such a small model usable.
 - On this laptop the server's 1.5B model on CPU is a little faster: 2.7 s p50 for the whole search. The on-device mode shows the whole pipeline can run on the device and that both sides use the same prompt, schema and embedding file. On a phone, it is the meaning search that is cheap enough to always use.
