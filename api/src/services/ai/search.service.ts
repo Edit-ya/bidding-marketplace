@@ -103,13 +103,24 @@ export async function parseQuery(query: string, opts: { timeoutMs?: number } = {
   });
   const filters: SmartFilters = { keywords: raw.keywords.trim() || query };
   if (raw.category !== 'any' && categories.some((c) => c.slug === raw.category)) filters.category = raw.category;
-  if (raw.listingType !== 'any') filters.listingType = raw.listingType;
+  // The prompt's listing-type rule, checked in code: small models add "auction" to "retro toys for
+  // collectors" and "fixed" to "old coins to bid on". Only the query's own words decide.
+  const listingType = listingTypeMentioned(query);
+  if (listingType) filters.listingType = listingType;
   let minPrice = checkPrice(raw.minPrice, query, raw.maxPrice == null);
   let maxPrice = checkPrice(raw.maxPrice, query, raw.minPrice == null);
   if (minPrice != null && maxPrice != null && minPrice > maxPrice) [minPrice, maxPrice] = [maxPrice, minPrice];
   if (minPrice) filters.minPrice = minPrice;
   if (maxPrice) filters.maxPrice = maxPrice;
   return filters;
+}
+
+/** "auction"/"bid" -> auction, "buy now"/"fixed price" -> fixed, otherwise none (the rule the prompt states). */
+export function listingTypeMentioned(query: string): 'fixed' | 'auction' | null {
+  const q = query.toLowerCase();
+  if (/\b(auctions?|bid|bids|bidding)\b/.test(q)) return 'auction';
+  if (/\b(buy[- ]?(it[- ]?)?now|fixed[- ]price)\b/.test(q)) return 'fixed';
+  return null;
 }
 
 /** Every amount written in the query: "5000", "₹5,000", "5k", "1.5 lakh" -> 5000, 5000, 5000, 150000. */

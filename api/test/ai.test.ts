@@ -1,6 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { config } from '../src/config.js';
 import { setProviders } from '../src/services/ai/index.js';
+import { parseQuery } from '../src/services/ai/search.service.js';
 import type { ChatProvider, EmbeddingProvider } from '../src/services/ai/provider.js';
 import { anon, createAuction, createCategory, createFixed, offlineEmbedder, resetDb, setEmbedding } from './helpers.js';
 
@@ -129,6 +130,18 @@ describe('smart search', () => {
     for (const item of res.body.items) expect(effectivePrice(item)).toBeLessThanOrEqual(1000);
     // the cheap sofa matches; the dearer sofas are priced out; the cheap camera and bat are not similar enough
     expect(titles(res.body.items)).toEqual(['Red leather sofa']);
+  });
+
+  it("keeps a listing type or a price only when the query's words ask for it", async () => {
+    // what small models really did: "fixed" for a query about bidding, a price nobody wrote, "auction" from nowhere
+    const chat = fakeChat(async ({ user }) =>
+      user.includes('bid')
+        ? { keywords: 'sofa', category: 'any', listingType: 'fixed', minPrice: 50000, maxPrice: null }
+        : { keywords: 'sofa', category: 'any', listingType: 'auction', minPrice: null, maxPrice: null },
+    );
+    setProviders({ chat: chat.provider });
+    expect(await parseQuery('a sofa to bid on')).toEqual({ keywords: 'sofa', listingType: 'auction' });
+    expect(await parseQuery('a comfortable sofa')).toEqual({ keywords: 'sofa' });
   });
 
   it('keeps the model filters with keyword matching when only the embeddings are down', async () => {

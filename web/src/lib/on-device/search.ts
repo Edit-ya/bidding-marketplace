@@ -61,6 +61,12 @@ function priceMentions(query: string): number[] {
   }
   return out;
 }
+function listingTypeMentioned(query: string): 'fixed' | 'auction' | null {
+  const q = query.toLowerCase();
+  if (/\b(auctions?|bid|bids|bidding)\b/.test(q)) return 'auction';
+  if (/\b(buy[- ]?(it[- ]?)?now|fixed[- ]price)\b/.test(q)) return 'fixed';
+  return null;
+}
 function checkPrice(value: unknown, query: string, only: boolean): number | undefined {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return undefined;
   const mentioned = priceMentions(query);
@@ -72,7 +78,9 @@ function checkPrice(value: unknown, query: string, only: boolean): number | unde
 function toFilters(raw: Record<string, unknown>, query: string, categories: Set<string>): SmartFilters {
   const f: SmartFilters = { keywords: typeof raw.keywords === 'string' && raw.keywords.trim() ? raw.keywords.trim() : query };
   if (typeof raw.category === 'string' && categories.has(raw.category)) f.category = raw.category;
-  if (raw.listingType === 'fixed' || raw.listingType === 'auction') f.listingType = raw.listingType;
+  // Same rule as the server: only the query's own words decide the listing type.
+  const listingType = listingTypeMentioned(query);
+  if (listingType) f.listingType = listingType;
   let min = checkPrice(raw.minPrice, query, raw.maxPrice == null);
   let max = checkPrice(raw.maxPrice, query, raw.minPrice == null);
   if (min != null && max != null && min > max) [min, max] = [max, min];
