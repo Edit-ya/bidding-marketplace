@@ -11,7 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Segmented } from '@/components/ui/tabs';
 import { auctionPhase } from '@/lib/auction';
 import { useServerNow } from '@/lib/clock';
-import { formatDateTime, formatINR, formatNumber } from '@/lib/format';
+import { formatDateTime, formatINR, formatNumber, pluralize } from '@/lib/format';
 import type { ProductSummary, ProductTypeFilter } from '@/lib/types';
 import { useDocumentTitle } from '@/lib/use-document-title';
 import { cn } from '@/lib/utils';
@@ -61,7 +61,7 @@ function PriceCell({ p }: { p: ProductSummary }) {
     <div className="tabular leading-tight">
       <div className="font-medium">{formatINR(a.currentAmount ?? a.startingPrice)}</div>
       <div className="text-[11px] text-muted-foreground">
-        {a.currentAmount !== null ? `${a.bidCount} bids` : 'start'}
+        {a.currentAmount !== null ? pluralize(a.bidCount, 'bid') : 'start'}
         {a.reservePrice != null && ` · res ${formatINR(a.reservePrice)}`}
       </div>
     </div>
