@@ -92,14 +92,14 @@ export async function searchSpec() {
 }
 
 /** Step 1: the LLM reads the query and proposes filters (schema-constrained JSON, then zod). */
-export async function parseQuery(query: string): Promise<SmartFilters> {
+export async function parseQuery(query: string, opts: { timeoutMs?: number } = {}): Promise<SmartFilters> {
   const categories = await categorySlugs();
   const raw = await generateValidated(getChat(), {
     system: systemPrompt(categories),
     user: query,
     jsonSchema: filtersJsonSchema(categories.map((c) => c.slug)),
     schema: rawFiltersSchema,
-    timeoutMs: config.ai.timeoutMs,
+    timeoutMs: opts.timeoutMs ?? config.ai.timeoutMs,
   });
   const filters: SmartFilters = { keywords: raw.keywords.trim() || query };
   if (raw.category !== 'any' && categories.some((c) => c.slug === raw.category)) filters.category = raw.category;

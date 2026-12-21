@@ -38,6 +38,14 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     res.status(400).json({ error: 'Malformed JSON body', code: 'BAD_JSON' });
     return;
   }
+  // Express's own middleware (static files, body parser) sets a status, e.g. 404 for a missing model file.
+  const status = Number(err?.status ?? err?.statusCode);
+  if (status >= 400 && status < 500) {
+    res.status(status).json(
+      status === 404 ? { error: 'Not found', code: 'NOT_FOUND' } : { error: 'Bad request', code: 'BAD_REQUEST' },
+    );
+    return;
+  }
   console.error(err);
   res.status(500).json({ error: 'Something went wrong on our side', code: 'INTERNAL' });
 };
