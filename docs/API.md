@@ -155,6 +155,9 @@ Server-side checks include: end after start, reserve ≥ starting price, Buy-Now
 | POST | `/search/smart` | body `{ query }` → `{ items: ProductSummary[], filters: SmartFilters, mode: 'ai' \| 'fallback', notice?: string, suggestions?: string[] }` |
 | GET | `/products/:id/similar` | `{ items: ProductSummary[], mode: 'ai' \| 'fallback' }` |
 | GET | `/products/:id/guidance` | `{ mode: 'ai', verdict: 'low' \| 'fair' \| 'high', reasoning, compared: ProductSummary[] }` or `{ mode: 'unavailable', notice }` |
-| GET | `/embeddings/index` | `{ model, dims, items: { id, vector: number[] }[] }`: every product's embedding, for on-device search in the browser |
+| GET | `/embeddings/index` | `{ model, provider, dims, items: { id, category /* slug */, listingType, price /* effective */, vector: number[] }[] }`: every product's embedding plus the fields filters need, for on-device search in the browser |
+| GET | `/search/spec` | `{ system, jsonSchema, minSimilarity, relativeFloor }`: the exact prompt and JSON schema the server's model uses, so an on-device model (WebGPU) can do the same job |
+
+Static files for on-device AI: `/models/Xenova/all-MiniLM-L6-v2/...` (the embedding model the server uses) and `/ort/...` (ONNX Runtime WebAssembly/WebGPU files).
 
 `mode: 'fallback'` means the model was unreachable or returned invalid output, and the results come from keyword search instead. The UI says so; it never shows invented results.

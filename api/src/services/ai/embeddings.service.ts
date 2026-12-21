@@ -75,14 +75,26 @@ export async function embedQuery(text: string, timeoutMs: number): Promise<numbe
   return v;
 }
 
-/** Every product vector, for on-device search in the browser. Small: 36 products x 384 floats. */
+/**
+ * Every product vector plus the fields the filters need, for on-device search in the browser.
+ * Small: 36 products x 384 floats.
+ */
 export async function embeddingIndex() {
   const embedder = getEmbedder();
-  const { rows } = await pool.query<{ id: number; v: string }>(
-    'select id, embedding::text as v from products where embedding_model = $1 order by id',
+  const { rows } = await pool.query<{ id: number; v: string; category: string; listing_type: string; price: number }>(
+    `select p.id, p.embedding::text as v, c.slug as category, p.listing_type,
+            coalesce(p.price, a.current_amount, a.starting_price) as price
+       from products p join categories c on c.id = p.category_id left join auctions a on a.product_id = p.id
+      where p.embedding_model = $1 order by p.id`,
     [embedder.model],
   );
-  const items = rows.map((r) => ({ id: r.id, vector: (JSON.parse(r.v) as number[]).map((x) => Math.round(x * 1e5) / 1e5) }));
+  const items = rows.map((r) => ({
+    id: r.id,
+    category: r.category,
+    listingType: r.listing_type,
+    price: r.price,
+    vector: (JSON.parse(r.v) as number[]).map((x) => Math.round(x * 1e5) / 1e5),
+  }));
   return { model: embedder.model, provider: embedder.name, dims: items[0]?.vector.length ?? 0, items };
 }
 

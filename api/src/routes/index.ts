@@ -48,6 +48,7 @@ routes.post('/search/smart', ai.search);
 routes.get('/products/:id/similar', ai.similar);
 routes.get('/products/:id/guidance', ai.guidance);
 routes.get('/embeddings/index', ai.index);
+routes.get('/search/spec', ai.spec);
 
 // admin
 routes.get('/admin/stats', requireAdmin, admin.stats);

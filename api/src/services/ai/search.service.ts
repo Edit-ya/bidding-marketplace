@@ -77,6 +77,20 @@ async function categorySlugs(): Promise<{ slug: string; hint: string }[]> {
   return rows.map((r) => ({ slug: r.slug, hint: CATEGORY_HINTS[r.slug] ?? r.name }));
 }
 
+/**
+ * The exact prompt and schema the server uses, for the browser's on-device model (WebGPU),
+ * so both paths are driven by one definition.
+ */
+export async function searchSpec() {
+  const categories = await categorySlugs();
+  return {
+    system: systemPrompt(categories),
+    jsonSchema: filtersJsonSchema(categories.map((c) => c.slug)),
+    minSimilarity: MIN_SIMILARITY,
+    relativeFloor: RELATIVE_FLOOR,
+  };
+}
+
 /** Step 1: the LLM reads the query and proposes filters (schema-constrained JSON, then zod). */
 export async function parseQuery(query: string): Promise<SmartFilters> {
   const categories = await categorySlugs();
