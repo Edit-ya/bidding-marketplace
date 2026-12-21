@@ -271,7 +271,7 @@ function MaxBidControl({ product, a }: { product: ProductDetail; a: AuctionInfo 
         toast.success(`Maximum set: ${formatINR(n)}`, {
           description: auction.leaderIsYou
             ? `You lead at ${formatINR(auction.currentAmount)}. We'll bid for you up to ${formatINR(n)}.`
-            : `Another bidder's maximum is higher: they lead at ${formatINR(auction.currentAmount)}.`,
+            : `Another bidder's maximum outbid yours: they lead at ${formatINR(auction.currentAmount)}.`,
         });
       },
       onError: (err) => setError(errorMessage(err, "Your maximum wasn't saved")),
@@ -507,9 +507,17 @@ export function AuctionPanel({ product }: { product: ProductDetail }) {
               <InfoIcon className="size-4 shrink-0" /> Bidding opens {formatDateTime(a.startAt)}.
             </p>
           )}
-          <BidForm product={product} a={a} phase={phase} />
-          {phase === 'live' && <MaxBidControl product={product} a={a} />}
-          {phase === 'live' && <BuyNowButton product={product} a={a} />}
+          {product.seller.isYou ? (
+            <p className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
+              <InfoIcon className="size-4 shrink-0" /> This is your listing. You can follow the bids here, but not bid on it or buy it.
+            </p>
+          ) : (
+            <>
+              <BidForm product={product} a={a} phase={phase} />
+              {phase === 'live' && <MaxBidControl product={product} a={a} />}
+              {phase === 'live' && <BuyNowButton product={product} a={a} />}
+            </>
+          )}
           <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
             <CheckCircle2Icon className="mt-0.5 size-3.5 shrink-0" />
             Ends {formatDateTime(a.endAt)}. A bid in the final minutes extends the auction, so nobody can snipe it.

@@ -41,7 +41,7 @@ export interface ProductDetail extends ProductSummary {
   description: string;
   images: string[];
   specs: Record<string, string>;
-  seller: { name: string };
+  seller: { name: string; isYou: boolean }; // isYou: the viewer listed it, so can't bid on or buy it
 }
 
 // ---- SQL shared by every product read ----
@@ -140,7 +140,7 @@ export function toDetail(r: ProductRow, viewer?: AuthUser): ProductDetail {
     description: r.description,
     images: r.images,
     specs: r.specs,
-    seller: { name: r.seller_name },
+    seller: { name: r.seller_name, isYou: viewer != null && r.seller_id === viewer.id },
   };
 }
 

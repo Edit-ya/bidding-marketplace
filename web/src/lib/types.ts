@@ -53,7 +53,7 @@ export interface ProductDetail extends ProductSummary {
   description: string;
   images: string[];
   specs: Record<string, string>;
-  seller: { name: string };
+  seller: { name: string; isYou: boolean }; // isYou: you listed it, so you can't bid on or buy it
 }
 
 export interface Bid {

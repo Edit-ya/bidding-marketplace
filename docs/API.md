@@ -56,7 +56,7 @@ interface ProductDetail extends ProductSummary {
   description: string;
   images: string[];
   specs: Record<string, string>;
-  seller: { name: string };
+  seller: { name: string; isYou: boolean }; // isYou: you listed it, so you can't bid on or buy it
 }
 
 interface Bid { id: number; amount: number; bidder: string /* masked, e.g. "R***h" */; isYou: boolean; auto: boolean /* placed by the system from a maximum */; createdAt: string }

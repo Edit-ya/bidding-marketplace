@@ -155,7 +155,12 @@ describe('placing a bid', () => {
   it('refuses the seller (403 OWN_ITEM), logged-out users (401) and non-auctions (404)', async () => {
     const id = await createAuction({ startingPrice: 1000, minIncrement: 100, buyNowPrice: 5000, endsInSec: 3600 });
 
-    let res = await placeBid(sellerAgent, id, 1000);
+    let res = await sellerAgent.get(`/api/products/${id}`);
+    expect(res.body.seller.isYou).toBe(true);
+    res = await agents[0].get(`/api/products/${id}`);
+    expect(res.body.seller.isYou).toBe(false);
+
+    res = await placeBid(sellerAgent, id, 1000);
     expect(res.status).toBe(403);
     expect(res.body.code).toBe('OWN_ITEM');
     res = await buyNow(sellerAgent, id);

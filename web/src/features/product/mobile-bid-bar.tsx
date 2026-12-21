@@ -43,9 +43,11 @@ export function MobileBidBar({ product }: { product: ProductDetail }) {
         ) : (
           <Countdown to={a.startAt} prefix="Starts in" urgency={false} neutral="blue" />
         )}
-        <Button onClick={goToForm} disabled={phase !== 'live'} className="h-10 px-5">
-          <GavelIcon /> Bid
-        </Button>
+        {!product.seller.isYou && (
+          <Button onClick={goToForm} disabled={phase !== 'live'} className="h-10 px-5">
+            <GavelIcon /> Bid
+          </Button>
+        )}
       </div>
     </div>
   );
