@@ -150,9 +150,13 @@ Bids and the closer take the same lock, so a last-second bid either lands and ex
 - Qwen2.5 0.5B filter step:
   - First visit: about 80 s, mostly the download.
   - Later visits: about 14 s to load from the browser cache and compile the JSON grammar.
-  - Then about 5 s per query: about 1.6 s prefill plus about 30 output tokens at about 8.5 tokens/s.
-- It got all 5 test queries right, e.g. "running shoes under 5000" → Fashion, under ₹5,000; "vintage camera auction" → Electronics, auctions only.
-- On this laptop the server's 1.5B model on CPU is still faster: 3.1 s p50 for the whole search. The on-device mode shows the whole pipeline can run on the device and that both sides use the same prompt, schema and embedding file. On a phone, it is the meaning search that is cheap enough to always use.
+  - Then 4–5 s per query: about 1.6 s prefill plus about 30 output tokens at about 8.5 tokens/s.
+- **The benchmark's 20 queries, same grading**, run in headless Edge on the same GPU:
+  - Valid JSON 20/20. Category right on 17/20, better than the 1.5B's 15/20.
+  - Expected item in the top 3 on **20/20**. The model call takes 4.1 s p50.
+  - The raw answers are weak: all four filters right on only 5/20. The 0.5B model copies "under 50,000" from a prompt example into 14 answers.
+  - The app's price check drops any price that isn't written in the query, and that is what makes such a small model usable.
+- On this laptop the server's 1.5B model on CPU is a little faster: 3.1 s p50 for the whole search. The on-device mode shows the whole pipeline can run on the device and that both sides use the same prompt, schema and embedding file. On a phone, it is the meaning search that is cheap enough to always use.
 
 **Models (all open, Apache-2.0):**
 - **Chat:** Qwen2.5-1.5B-Instruct (Q4_K_M, 1.1 GB), served by llama.cpp's `llama-server`. I chose it over Ollama because it is the same engine without a 1.4 GB installer, and because it compiles a JSON schema into a grammar.
