@@ -221,7 +221,8 @@ A buyer can set a maximum instead of watching the auction (`PUT /api/products/:i
 | **Hosted** Gemini 2.5 Flash | 17/20; 3 fell back (two HTTP 503 "high demand", one past the 8 s deadline) | 16/20 (16 of the 17 it answered) | 20/20 | 2.0 s / 5.0 s |
 
 - The hosted model is more accurate on the raw answer. The local one mostly gets the category wrong, and often guesses "furniture".
-- What the shopper sees is just as good locally (20/20), because the app checks the answer against the data and the query. To be fair: it was 19/20 before the listing-type check, which I added after "old coins to bid on", one of these queries, came back as "fixed". It drops a category the nearest products disagree with, and a price that isn't in the query. For example, "smartwatch under 20k" came back with `minPrice: 50000`, and the app dropped it.
+- What the shopper sees is just as good locally (20/20), because the app checks the answer against the data and the query. It drops a category the nearest products disagree with, and a price that isn't in the query. For example, "smartwatch under 20k" came back with `minPrice: 50000`, and the app dropped it.
+- To be fair to the hosted model: local was 19/20 before the listing-type check, which I added after "old coins to bid on", one of these 20 queries, came back as "fixed".
 - The local model also needs no key, costs nothing per query, and keeps queries on the machine.
 - The hosted run also shows why every AI call has a deadline and a fallback: 3 of Gemini's 20 calls failed, and those searches still returned keyword results.
 
