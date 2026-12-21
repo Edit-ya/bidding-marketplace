@@ -24,6 +24,8 @@ export interface SmartSearchResult {
 
 /** Below this cosine similarity a product is not shown as a semantic match (all-MiniLM-L6-v2 scale). */
 const MIN_SIMILARITY = 0.2;
+/** ...and it must score at least this fraction of the best match in the whole catalogue. */
+const RELATIVE_FLOOR = 0.6;
 
 // Field order matters for a small model: it writes the keywords first, then decides the category from them.
 function filtersJsonSchema(categorySlugs: string[]) {
@@ -88,11 +90,37 @@ export async function parseQuery(query: string): Promise<SmartFilters> {
   const filters: SmartFilters = { keywords: raw.keywords.trim() || query };
   if (raw.category !== 'any' && categories.some((c) => c.slug === raw.category)) filters.category = raw.category;
   if (raw.listingType !== 'any') filters.listingType = raw.listingType;
-  let { minPrice, maxPrice } = raw;
+  let minPrice = checkPrice(raw.minPrice, query, raw.maxPrice == null);
+  let maxPrice = checkPrice(raw.maxPrice, query, raw.minPrice == null);
   if (minPrice != null && maxPrice != null && minPrice > maxPrice) [minPrice, maxPrice] = [maxPrice, minPrice];
   if (minPrice) filters.minPrice = minPrice;
   if (maxPrice) filters.maxPrice = maxPrice;
   return filters;
+}
+
+/** Every amount written in the query: "5000", "₹5,000", "5k", "1.5 lakh" -> 5000, 5000, 5000, 150000. */
+export function priceMentions(query: string): number[] {
+  const text = query.toLowerCase().replace(/(\d),(?=\d)/g, '$1');
+  const out: number[] = [];
+  for (const m of text.matchAll(/(\d+(?:\.\d+)?)\s*(k|thousand|lakhs?|lacs?|l)?\b/g)) {
+    const n = Number(m[1]);
+    const unit = m[2] ?? '';
+    out.push(Math.round(unit.startsWith('k') || unit === 'thousand' ? n * 1000 : unit.startsWith('la') || unit === 'l' ? n * 100000 : n));
+  }
+  return out;
+}
+
+/**
+ * A price the model returns must be one the shopper actually wrote. A small model sometimes copies
+ * a number from the prompt's examples ("under 5000" came back as 50000); when the query has exactly
+ * one amount and this is the only price field, that amount is used instead, otherwise the field is dropped.
+ */
+function checkPrice(value: number | null, query: string, onlyPriceField: boolean): number | null {
+  if (value == null) return null;
+  const mentioned = priceMentions(query);
+  if (mentioned.includes(value)) return value;
+  if (onlyPriceField && mentioned.length === 1) return mentioned[0];
+  return null;
 }
 
 function toProductQuery(f: SmartFilters): ProductQuery {
@@ -108,14 +136,16 @@ function toProductQuery(f: SmartFilters): ProductQuery {
 async function semanticRank(filters: SmartFilters, vector: number[]): Promise<{ ids: number[]; filters: SmartFilters }> {
   const model = getEmbedder().model;
   const vec = toVectorLiteral(vector);
-  if (filters.category) {
-    const { rows } = await pool.query<{ slug: string }>(
-      `select c.slug from products p join categories c on c.id = p.category_id
-        where p.embedding_model = $2 order by p.embedding <=> $1::vector limit 1`,
-      [vec, model],
-    );
-    if (rows[0] && rows[0].slug !== filters.category) filters = { ...filters, category: undefined };
-  }
+  // the single best match in the whole catalogue, ignoring filters
+  const { rows: best } = await pool.query<{ slug: string; score: number }>(
+    `select c.slug, 1 - (p.embedding <=> $1::vector) as score from products p join categories c on c.id = p.category_id
+      where p.embedding_model = $2 order by p.embedding <=> $1::vector limit 1`,
+    [vec, model],
+  );
+  if (filters.category && best[0] && best[0].slug !== filters.category) filters = { ...filters, category: undefined };
+  // A result must be reasonably close to the best possible match, not just above a fixed floor:
+  // "red leather sofa under 5000" should not return a desk lamp just because it is cheap furniture.
+  const floor = Math.max(MIN_SIMILARITY, (best[0]?.score ?? 0) * RELATIVE_FLOOR);
   const params: unknown[] = [vec, model];
   const where = productFilters(toProductQuery(filters), params);
   const { rows } = await pool.query<{ id: number; score: number }>(
@@ -125,7 +155,7 @@ async function semanticRank(filters: SmartFilters, vector: number[]): Promise<{ 
       order by p.embedding <=> $1::vector limit 24`,
     params,
   );
-  return { ids: rows.filter((r) => r.score >= MIN_SIMILARITY).map((r) => r.id), filters };
+  return { ids: rows.filter((r) => r.score >= floor).map((r) => r.id), filters };
 }
 
 /** Keyword search that matches any of the words (the fallback when the model is unavailable). */
@@ -139,6 +169,35 @@ async function keywordFallback(text: string, extra: ProductQuery, viewer?: AuthU
   return (await listProducts({ ...extra, q, sort: 'relevance', pageSize: 24 }, viewer)).items;
 }
 const STOPWORDS = new Set(['under', 'below', 'above', 'over', 'between', 'and', 'the', 'for', 'with', 'less', 'than', 'cheap', 'something', 'want', 'need']);
+
+/**
+ * Zero-result rescue: drop one filter at a time (price, then listing type, then category) and
+ * show the closest real matches, saying which filter was relaxed. Nothing is invented.
+ */
+async function rescue(filters: SmartFilters, vector: number[], viewer?: AuthUser): Promise<SmartSearchResult> {
+  const steps: { label: string; relax: (f: SmartFilters) => SmartFilters; applies: boolean }[] = [
+    { label: 'price limit', relax: (f) => ({ ...f, minPrice: undefined, maxPrice: undefined }), applies: filters.minPrice != null || filters.maxPrice != null },
+    { label: 'listing type', relax: (f) => ({ ...f, listingType: undefined }), applies: filters.listingType != null },
+    { label: 'category', relax: (f) => ({ ...f, category: undefined }), applies: filters.category != null },
+  ];
+  let relaxed = filters;
+  const dropped: string[] = [];
+  for (const step of steps) {
+    if (!step.applies) continue;
+    relaxed = step.relax(relaxed);
+    dropped.push(step.label);
+    const ranked = await semanticRank(relaxed, vector);
+    if (ranked.ids.length) {
+      return {
+        items: await getSummaries(ranked.ids, viewer),
+        filters: ranked.filters,
+        mode: 'ai',
+        notice: `No exact matches, so these are the closest items without the ${dropped.join(' and ')}.`,
+      };
+    }
+  }
+  return { items: [], filters, mode: 'ai' };
+}
 
 export async function smartSearch(query: string, viewer?: AuthUser): Promise<SmartSearchResult> {
   let filters: SmartFilters;
@@ -156,7 +215,8 @@ export async function smartSearch(query: string, viewer?: AuthUser): Promise<Sma
   try {
     const vector = await embedQuery(filters.keywords ?? query, config.ai.timeoutMs);
     const ranked = await semanticRank(filters, vector);
-    return { items: await getSummaries(ranked.ids, viewer), filters: ranked.filters, mode: 'ai' };
+    if (ranked.ids.length) return { items: await getSummaries(ranked.ids, viewer), filters: ranked.filters, mode: 'ai' };
+    return await rescue(ranked.filters, vector, viewer);
   } catch (err) {
     // The LLM worked but embeddings did not: still apply its filters, with keyword matching.
     console.warn(`smart search: embeddings unavailable (${(err as Error).message})`);
