@@ -1,19 +1,20 @@
 import { useMemo, type ReactNode } from 'react';
-import { Loader2Icon, SearchXIcon, SparklesIcon } from 'lucide-react';
+import { Loader2Icon, SearchXIcon, SmartphoneIcon, SparklesIcon } from 'lucide-react';
 import { ProductTile, ProductTileSkeleton } from '@/components/product-tile';
 import { EmptyState, ErrorState } from '@/components/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { effectivePrice } from '@/lib/auction';
 import { formatNumber, pluralize } from '@/lib/format';
-import type { ProductSummary, SmartFilters } from '@/lib/types';
+import type { ProductSummary, SmartFilters, SmartSearchResponse } from '@/lib/types';
 import { useDocumentTitle } from '@/lib/use-document-title';
 import { cn } from '@/lib/utils';
-import { categoryName, useCategories, useProductList, useSmartSearch } from './catalogue-queries';
+import { categoryName, useCategories, useDeviceSearch, useProductList, useSmartSearch } from './catalogue-queries';
 import { CategoryPills } from './category-pills';
 import { EndingSoon } from './ending-soon';
 import { FilterBar } from './filter-bar';
 import { ActiveFilterChips, SmartSearchSummary } from './filter-chips';
+import { OnDevicePanel } from './on-device-panel';
 import { DEFAULT_STATE, stateFromSmart, useCatalogueState, type CatalogueState } from './params';
 
 function ProductGrid({ children, dimmed }: { children: ReactNode; dimmed?: boolean }) {
@@ -47,22 +48,28 @@ function inPriceRange(p: ProductSummary, min: number | null, max: number | null)
 export function CataloguePage() {
   const { state, update, replaceState } = useCatalogueState();
   const { data: categories } = useCategories();
-  const smartActive = state.mode === 'smart' && state.q.length > 0;
-  const smart = useSmartSearch(state.q, smartActive);
+  const deviceMode = state.mode === 'device';
+  const deviceActive = deviceMode && state.q.length > 0;
+  // "smartActive" = any AI search (server or on-device): results come from the AI, not the list endpoint.
+  const smartActive = (state.mode === 'smart' || deviceMode) && state.q.length > 0;
+  const server = useSmartSearch(state.q, smartActive && !deviceMode);
+  const device = useDeviceSearch(state.q, deviceActive);
+  const smart = deviceMode ? device : server;
+  const smartData: SmartSearchResponse | undefined = smart.data;
   const list = useProductList(state, !smartActive);
 
   useDocumentTitle(state.q ? `“${state.q}”` : state.category ? categoryName(categories, state.category) : null);
 
   /** In smart mode, touching any filter first turns the AI's filters into normal URL filters. */
   const applyFilters = (patch: Partial<CatalogueState>) => {
-    if (smartActive && smart.data) replaceState({ ...stateFromSmart(smart.data.filters, state), ...patch });
+    if (smartActive && smartData) replaceState({ ...stateFromSmart(smartData.filters, state), ...patch });
     else if (smartActive) replaceState({ ...state, mode: 'keyword', ...patch });
     else update(patch);
   };
 
   const removeSmartChip = (key: keyof SmartFilters) => {
-    if (!smart.data) return;
-    const filters: SmartFilters = { ...smart.data.filters };
+    if (!smartData) return;
+    const filters: SmartFilters = { ...smartData.filters };
     delete filters[key];
     replaceState(stateFromSmart(filters, state));
   };
@@ -79,7 +86,7 @@ export function CataloguePage() {
     return priceFilter ? all.filter((p) => inPriceRange(p, state.min, state.max)) : all;
   }, [list.data, priceFilter, state.min, state.max]);
 
-  const items: ProductSummary[] = smartActive ? (smart.data?.items ?? []) : listItems;
+  const items: ProductSummary[] = smartActive ? (smartData?.items ?? []) : listItems;
   const loading = smartActive ? smart.isPending : list.isPending;
   const error = smartActive ? smart.error : list.error;
   const total = smartActive ? items.length : (list.data?.pages[0]?.total ?? items.length);
@@ -100,7 +107,9 @@ export function CataloguePage() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-5 px-3 py-4 sm:space-y-6 sm:px-6 sm:py-6">
-      <CategoryPills value={smartActive ? (smart.data?.filters.category ?? '') : state.category} onChange={(category) => applyFilters({ category })} />
+      <CategoryPills value={smartActive ? (smartData?.filters.category ?? '') : state.category} onChange={(category) => applyFilters({ category })} />
+
+      {deviceMode && <OnDevicePanel result={device.data} />}
 
       {showEndingSoon && <EndingSoon />}
 
@@ -109,24 +118,32 @@ export function CataloguePage() {
           <h1 id="results-title" className="text-lg font-semibold tracking-tight sm:text-xl">
             {heading}
           </h1>
-          {smartActive && smart.data?.mode === 'ai' && (
+          {deviceActive && device.data ? (
             <Badge tone="indigo">
-              <SparklesIcon /> AI search
+              <SmartphoneIcon /> On-device AI
             </Badge>
+          ) : (
+            smartActive &&
+            smartData?.mode === 'ai' && (
+              <Badge tone="indigo">
+                <SparklesIcon /> AI search
+              </Badge>
+            )
           )}
         </div>
 
         <FilterBar
-          state={smartActive && smart.data ? stateFromSmart(smart.data.filters, state) : state}
+          state={smartActive && smartData ? stateFromSmart(smartData.filters, state) : state}
           onChange={applyFilters}
           resultText={resultText}
         />
 
-        {smartActive && smart.data && (
+        {smartActive && smartData && (
           <SmartSearchSummary
-            data={smart.data}
+            // On-device without the language model, nothing was "understood": the query is only embedded.
+            data={deviceActive && device.data && !device.data.usedLlm ? { ...smartData, filters: {} } : smartData}
             onRemove={removeSmartChip}
-            onSuggestion={(q) => replaceState({ ...DEFAULT_STATE, q, mode: 'smart' })}
+            onSuggestion={(q) => replaceState({ ...DEFAULT_STATE, q, mode: state.mode })}
           />
         )}
         {!smartActive && <ActiveFilterChips state={state} onChange={update} onClear={clearAll} />}
@@ -135,7 +152,15 @@ export function CataloguePage() {
           <div className="space-y-3">
             {smartActive && (
               <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-                <SparklesIcon className="size-4 animate-pulse text-primary" /> Understanding “{state.q}”…
+                {deviceMode ? (
+                  <>
+                    <SmartphoneIcon className="size-4 animate-pulse text-primary" /> Running “{state.q}” on your device…
+                  </>
+                ) : (
+                  <>
+                    <SparklesIcon className="size-4 animate-pulse text-primary" /> Understanding “{state.q}”…
+                  </>
+                )}
               </p>
             )}
             <GridSkeleton />
@@ -143,7 +168,7 @@ export function CataloguePage() {
         ) : error ? (
           <ErrorState
             error={error}
-            title={smartActive ? 'Smart search failed' : "Couldn't load products"}
+            title={deviceActive ? 'On-device search failed' : smartActive ? 'Smart search failed' : "Couldn't load products"}
             onRetry={() => void (smartActive ? smart.refetch() : list.refetch())}
             className="py-14"
           />
@@ -165,7 +190,7 @@ export function CataloguePage() {
             }
           >
             Try fewer words, a different category, or a wider price range.
-            {smartActive && smart.data?.suggestions?.length ? ' Or pick one of the suggestions above.' : ''}
+            {smartActive && smartData?.suggestions?.length ? ' Or pick one of the suggestions above.' : ''}
           </EmptyState>
         ) : (
           <>

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { AlertTriangleIcon, SparklesIcon, XIcon } from 'lucide-react';
+import { AlertTriangleIcon, InfoIcon, SparklesIcon, XIcon } from 'lucide-react';
 import { formatINR } from '@/lib/format';
 import type { SmartFilters, SmartSearchResponse } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -65,6 +65,12 @@ export function SmartSearchSummary({
           <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
           <span>{data.notice || 'Smart search is unavailable right now — showing keyword results'}</span>
         </div>
+      )}
+      {data.mode === 'ai' && data.notice && (
+        <p role="status" className="flex items-start gap-2 text-[13px] text-muted-foreground">
+          <InfoIcon className="mt-0.5 size-4 shrink-0 text-primary" />
+          {data.notice}
+        </p>
       )}
       {chips.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">

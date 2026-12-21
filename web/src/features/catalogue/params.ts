@@ -6,16 +6,15 @@ import type { CatalogueSort, ProductTypeFilter, SmartFilters } from '@/lib/types
  * Search modes.
  * - keyword: GET /api/products?q=… (Postgres full-text)
  * - smart:   POST /api/search/smart (LLM → filters + embeddings)
- * - device:  EXTENSION POINT — in-browser embeddings (Transformers.js) over GET /api/embeddings/index,
- *            then GET /api/products?ids=… for the ranked ids. Not implemented yet: it is not selectable
- *            (SEARCH_MODES.device.enabled = false) and a `mode=device` URL falls back to keyword.
+ * - device:  on-device AI in the browser (lib/on-device): embeddings with Transformers.js and, optionally,
+ *            a WebGPU LLM for filters; the server only supplies the vector index and product cards.
  */
 export type SearchMode = 'keyword' | 'smart' | 'device';
 
 export const SEARCH_MODES: Record<SearchMode, { label: string; enabled: boolean }> = {
   keyword: { label: 'Keyword', enabled: true },
   smart: { label: 'Smart search', enabled: true },
-  device: { label: 'On-device', enabled: false },
+  device: { label: 'On-device', enabled: true },
 };
 
 /** Everything the catalogue shows lives in the URL, so refresh/back/share keep it. */
@@ -65,8 +64,7 @@ export function parseCatalogue(sp: URLSearchParams): CatalogueState {
   const q = (sp.get('q') ?? '').trim();
   return {
     q,
-    // `device` is accepted in the type but not enabled yet → keyword
-    mode: mode === 'smart' ? 'smart' : 'keyword',
+    mode: mode === 'smart' || mode === 'device' ? mode : 'keyword',
     category: sp.get('category') ?? '',
     type: type && TYPES.includes(type) ? type : 'all',
     sort: normalizeSort(sort, q),

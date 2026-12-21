@@ -5,6 +5,11 @@ import { defineConfig, type ProxyOptions } from 'vite';
 
 const API_TARGET = process.env.API_URL ?? 'http://localhost:4000';
 
+// /models (embedding model files) and /ort (ONNX Runtime wasm) are served by the API for on-device search.
+const staticFromApi = Object.fromEntries(
+  ['/images', '/models', '/ort'].map((path) => [path, { target: API_TARGET, changeOrigin: true }]),
+);
+
 const apiProxy: ProxyOptions = {
   target: API_TARGET,
   changeOrigin: true,
@@ -31,14 +36,14 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': apiProxy,
-      '/images': { target: API_TARGET, changeOrigin: true },
+      ...staticFromApi,
     },
   },
   preview: {
     port: 4173,
     proxy: {
       '/api': apiProxy,
-      '/images': { target: API_TARGET, changeOrigin: true },
+      ...staticFromApi,
     },
   },
   // The main chunk (React, Router, Query, Radix) is ~200 kB gzipped; admin is split out.

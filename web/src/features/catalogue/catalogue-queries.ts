@@ -1,5 +1,6 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { aiApi, catalogueApi } from '@/lib/endpoints';
+import { startEmbedder, useOnDeviceState } from '@/lib/on-device/state';
 import { qk } from '@/lib/query-keys';
 import type { Category } from '@/lib/types';
 import type { CatalogueState } from './params';
@@ -41,6 +42,24 @@ export function useSmartSearch(query: string, enabled: boolean) {
     enabled: enabled && query.length > 0,
     staleTime: 5 * 60_000,
     retry: false, // the server already falls back to keyword search when the model is down
+  });
+}
+
+/** On-device search: models run in the browser (see lib/on-device). */
+export function useDeviceSearch(query: string, enabled: boolean) {
+  const { useLlm, llm } = useOnDeviceState();
+  const withLlm = useLlm && llm === 'ready';
+  return useQuery({
+    queryKey: ['device-search', query, withLlm],
+    queryFn: async () => {
+      await startEmbedder();
+      const { onDeviceSearch } = await import('@/lib/on-device/search'); // loaded only when used
+      const r = await onDeviceSearch(query, { useLlm: withLlm });
+      return { ...r, mode: 'ai' as const };
+    },
+    enabled: enabled && query.length > 0,
+    staleTime: 5 * 60_000,
+    retry: false,
   });
 }
 
