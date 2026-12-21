@@ -156,7 +156,7 @@ Bids and the closer take the same lock, so a last-second bid either lands and ex
   - Expected item in the top 3 on **20/20**. The model call takes 4.1 s p50.
   - The raw answers are weak: all four filters right on only 5/20. The 0.5B model copies "under 50,000" from a prompt example into 14 answers.
   - The app's price check drops any price that isn't written in the query, and that is what makes such a small model usable.
-- On this laptop the server's 1.5B model on CPU is a little faster: 3.1 s p50 for the whole search. The on-device mode shows the whole pipeline can run on the device and that both sides use the same prompt, schema and embedding file. On a phone, it is the meaning search that is cheap enough to always use.
+- On this laptop the server's 1.5B model on CPU is a little faster: 2.7 s p50 for the whole search. The on-device mode shows the whole pipeline can run on the device and that both sides use the same prompt, schema and embedding file. On a phone, it is the meaning search that is cheap enough to always use.
 
 **Models (all open, Apache-2.0):**
 - **Chat:** Qwen2.5-1.5B-Instruct (Q4_K_M, 1.1 GB), served by llama.cpp's `llama-server`. I chose it over Ollama because it is the same engine without a 1.4 GB installer, and because it compiles a JSON schema into a grammar.
@@ -170,20 +170,24 @@ Bids and the closer take the same lock, so a last-second bid either lands and ex
 1. **Constrained decoding.** The request carries a JSON schema. llama-server turns it into a grammar, so tokens that would break the schema are never sampled; Gemini's structured output does the same. Allowed values, such as category slugs, are enums built from the database.
 2. **Temperature 0,** and a short prompt with four worked examples.
 3. **zod validation** of the result. If it fails, one retry that includes the validation error, then the fallback.
-4. **Check the model against the data.** The model's category is only a hint. If the single closest product by embedding is in another category, the hint is dropped. Example: the model files "running shoes" under sports, but the shop lists them under fashion; without this check, the filter would hide the right item.
+4. **Check the model against the data and the query.** Each filter must be backed by something real, otherwise it is dropped:
+   - **Category:** kept only if the single closest product by embedding is in that category. Example: the model files "running shoes" under sports, but the shop lists them under fashion; without this check, the filter would hide the right item.
+   - **Price:** kept only if that amount is written in the query. "smartwatch under 20k" once came back with `minPrice: 50000`.
+   - **Listing type:** follows the prompt's own rule, checked in code. "auction"/"bid" means auction, "buy now"/"fixed price" means fixed, and nothing means any. The 1.5B model answered "fixed" for "old coins to bid on" and "auction" for "retro toys for collectors".
+   - Both the server and the on-device search apply these checks.
 5. **Timeouts:** every call gives up after `AI_TIMEOUT_MS` (8 s natively, 15 s in Docker), and the feature falls back. The rest of the app never waits on a model. The app sends one warm-up request once the model answers, so its prompt is already cached when the first shopper searches.
 
 **Local vs hosted** (20 fixed queries on a laptop i5-1235U CPU, no GPU; method and every miss in [docs/benchmark.md](docs/benchmark.md)):
 
 | | Valid JSON | All 4 filters right (raw answer) | Expected item in top 3 | Search p50 / p90 |
 |---|---|---|---|---|
-| **Local** Qwen2.5 1.5B (llama.cpp) | 20/20, no fallbacks | 11/20 | 19/20 | 3.1 s / 4.2 s |
-| **Hosted** Gemini 2.5 Flash | 17/20; 3 fell back on HTTP 503 "high demand" | 16/20 (16 of the 17 it answered) | 20/20 | 1.9 s / 2.6 s |
+| **Local** Qwen2.5 1.5B (llama.cpp) | 20/20, no fallbacks | 12/20 | 20/20 | 2.7 s / 4.5 s |
+| **Hosted** Gemini 2.5 Flash | 17/20; 3 fell back (two HTTP 503 "high demand", one past the 8 s deadline) | 16/20 (16 of the 17 it answered) | 20/20 | 2.0 s / 5.0 s |
 
 - The hosted model is more accurate on the raw answer. The local one mostly gets the category wrong, and often guesses "furniture".
-- What the shopper sees is nearly as good locally (19/20), because the app checks the answer against the data. It drops a category the nearest products disagree with, and a price that isn't in the query. For example, "smartwatch under 20k" came back with `minPrice: 50000`, and the app dropped it.
+- What the shopper sees is just as good locally (20/20), because the app checks the answer against the data and the query. It drops a category the nearest products disagree with, and a price that isn't in the query. For example, "smartwatch under 20k" came back with `minPrice: 50000`, and the app dropped it.
 - The local model also needs no key, costs nothing per query, and keeps queries on the machine.
-- The hosted run also shows why every AI call has a fallback: Gemini returned 503 three times in 20 calls.
+- The hosted run also shows why every AI call has a deadline and a fallback: 3 of Gemini's 20 calls failed, and those searches still returned keyword results.
 
 ## Trade-offs and what I'd do with another week
 
