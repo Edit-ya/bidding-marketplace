@@ -356,9 +356,23 @@ function MaxBidControl({ product, a }: { product: ProductDetail; a: AuctionInfo 
   );
 }
 
-function BuyNowButton({ product, a }: { product: ProductDetail; a: AuctionInfo }) {
+/**
+ * `buyNow` comes from AuctionPanel, not from a hook here: the stream's "closed" event can arrive before the
+ * POST's response, which ends the auction on screen and unmounts this button, and TanStack Query drops the
+ * callbacks passed to mutate() once their component is gone, so the move to the payment page never happened. `onBought` is the panel's too, for the same reason.
+ */
+function BuyNowButton({
+  product,
+  a,
+  buyNow,
+  onBought,
+}: {
+  product: ProductDetail;
+  a: AuctionInfo;
+  buyNow: ReturnType<typeof useBuyNow>;
+  onBought: (orderId: number) => void;
+}) {
   const [open, setOpen] = useState(false);
-  const buyNow = useBuyNow(product.id);
   const navigate = useNavigate();
   const { user } = useAuth();
   const location = useLocation();
@@ -370,7 +384,7 @@ function BuyNowButton({ product, a }: { product: ProductDetail; a: AuctionInfo }
       onSuccess: ({ order }) => {
         setOpen(false);
         toast.success('It’s yours!', { description: `Order #${order.id} created — complete the payment.` });
-        navigate(`/orders/${order.id}/pay`);
+        onBought(order.id);
       },
       onError: (err) => {
         setOpen(false);
@@ -463,6 +477,9 @@ function EndedState({ a, phase }: { a: AuctionInfo; phase: AuctionPhase }) {
 
 export function AuctionPanel({ product }: { product: ProductDetail }) {
   const a = product.auction!;
+  const buyNow = useBuyNow(product.id); // here, so it outlives the Buy-Now button (see BuyNowButton)
+  const navigate = useNavigate();
+  const toPayment = (orderId: number) => navigate(`/orders/${orderId}/pay`);
   const now = useServerNow();
   const phase = auctionPhase(a, now);
   const qc = useQueryClient();
@@ -515,7 +532,7 @@ export function AuctionPanel({ product }: { product: ProductDetail }) {
             <>
               <BidForm product={product} a={a} phase={phase} />
               {phase === 'live' && <MaxBidControl product={product} a={a} />}
-              {phase === 'live' && <BuyNowButton product={product} a={a} />}
+              {phase === 'live' && <BuyNowButton product={product} a={a} buyNow={buyNow} onBought={toPayment} />}
             </>
           )}
           <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
