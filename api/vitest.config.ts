@@ -8,8 +8,8 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const envFile = path.join(repoRoot, '.env');
 if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
 
-const TEST_DATABASE_URL =
-  process.env.TEST_DATABASE_URL ?? 'postgres://postgres:postgres@localhost:55432/marketplace_test';
+const TEST_DATABASE_URL = (process.env.TEST_DATABASE_URL ??=
+  'postgres://postgres:postgres@localhost:5432/marketplace_test');
 
 export default defineConfig({
   test: {
@@ -19,6 +19,7 @@ export default defineConfig({
     fileParallelism: false,
     testTimeout: 20_000,
     hookTimeout: 30_000,
+    globalSetup: ['test/global-setup.ts'], // creates the test database if it is missing
     setupFiles: ['test/setup.ts'],
     env: {
       TEST_DATABASE_URL,
