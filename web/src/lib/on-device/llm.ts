@@ -44,5 +44,6 @@ export async function completeJson(system: string, user: string, jsonSchema: obj
     max_tokens: 160,
     response_format: { type: 'json_object', schema: JSON.stringify(jsonSchema) },
   });
+  if (import.meta.env.DEV) console.debug('[webllm usage]', JSON.stringify(res.usage));
   return JSON.parse(res.choices[0]?.message?.content ?? '{}');
 }

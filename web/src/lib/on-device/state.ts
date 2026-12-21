@@ -78,10 +78,15 @@ export function startLlm(): void {
   set({ llm: 'loading', llmError: undefined, llmProgress: 0, llmText: 'Starting…' });
   import('./llm')
     .then(({ loadLlm }) => loadLlm((fraction, text) => set({ llmProgress: fraction, llmText: text })))
+    .then(() => {
+      set({ llmProgress: 1, llmText: 'Preparing the JSON grammar (once per visit)…' });
+      // A failed warm-up isn't fatal: the first search will simply take longer.
+      return import('./search').then(({ warmUpLlm }) => warmUpLlm()).catch(() => {});
+    })
     .then(
-    () => set({ llm: 'ready', useLlm: true, llmProgress: 1 }),
-    (err: Error) => set({ llm: 'error', llmError: err.message }),
-  );
+      () => set({ llm: 'ready', useLlm: true }),
+      (err: Error) => set({ llm: 'error', llmError: err.message }),
+    );
 }
 
 export function setUseLlm(useLlm: boolean) {

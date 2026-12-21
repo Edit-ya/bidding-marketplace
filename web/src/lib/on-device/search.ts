@@ -29,6 +29,15 @@ const getIndex = () => (indexPromise ??= api.get<{ model: string; items: IndexIt
 const getSpec = () => (specPromise ??= api.get<Spec>('/search/spec'));
 
 /** Drop the cached index (after an admin edit, say). */
+/**
+ * One throwaway request with the real prompt and schema. WebLLM compiles the JSON schema into a
+ * grammar on first use (about 15 s on a laptop iGPU), so this moves that wait into "Load".
+ */
+export async function warmUpLlm(): Promise<void> {
+  const spec = await getSpec();
+  await completeJson(spec.system, 'warm up', spec.jsonSchema);
+}
+
 export function resetOnDeviceIndex() {
   indexPromise = null;
 }
