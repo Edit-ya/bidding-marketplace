@@ -198,13 +198,13 @@ A buyer can set a maximum instead of watching the auction (`PUT /api/products/:i
 - Qwen2.5 0.5B filter step:
   - First visit: about 80 s, mostly the download.
   - Later visits: about 14 s to load from the browser cache and compile the JSON grammar.
-  - Then 4–5 s per query: about 1.6 s prefill plus about 30 output tokens at about 8.5 tokens/s.
-- **The benchmark's 20 queries, same grading**, run in headless Edge on the same GPU, with the earlier prompt (whose examples included two of these queries; not re-run since):
+  - Then 4–5 s per query in the first measurement (about 1.6 s prefill plus about 30 output tokens at about 8.5 tokens/s), and slower in the latest run (below).
+- **The benchmark's 20 queries, same grading**, run in headless Edge on the same GPU with the current prompt:
   - Valid JSON 20/20. Category right on 17/20; the server's 1.5B got 15–16/20.
-  - Expected item in the top 3 on **20/20**. The model call takes 4.0 s p50 (same scores when re-run after the listing-type check).
-  - The raw answers are weak: all four filters right on only 5/20. The 0.5B model copies "under 50,000" from a prompt example into 14 answers.
+  - Expected item in the top 3 on **20/20**. The model call took 10.8 s p50 in that run (4.0 s in an earlier run with the previous prompt).
+  - The raw answers are weak: all four filters right on only 2/20. The 0.5B model copies numbers from the prompt (5000, 50000, 150000) into most answers.
   - The app's price check drops any price that isn't written in the query, and that is what makes such a small model usable.
-- On this laptop the server's 1.5B model on CPU is about as fast: 2.7 s p50 for the whole search on a quiet machine, 4.5 s with another program busy. The on-device mode shows the whole pipeline can run on the device and that both sides use the same prompt, schema and embedding file. On a phone, it is the meaning search that is cheap enough to always use.
+- On this laptop the server's 1.5B model on CPU is faster: 2.7–4.5 s p50 for the whole search. The on-device mode shows the whole pipeline can run on the device and that both sides use the same prompt, schema and embedding file. On a phone, it is the meaning search that is cheap enough to always use.
 
 **Models (all open, Apache-2.0):**
 - **Chat:** Qwen2.5-1.5B-Instruct (Q4_K_M, 1.1 GB), served by llama.cpp's `llama-server`. I chose it over Ollama because it is the same engine without a 1.4 GB installer, and because it compiles a JSON schema into a grammar.
@@ -233,7 +233,7 @@ A buyer can set a maximum instead of watching the auction (`PUT /api/products/:i
 | **Local** Qwen2.5 1.5B (llama.cpp) | 18/20; 2 fell back (past the 8 s deadline) | 10/20 | 20/20 | 4.5 s / 8.0 s |
 | **Hosted** Gemini 3.5 Flash-Lite | 14/20; 6 fell back (past the 8 s deadline) | 15/20 (every one of its 14 answers was right) | 20/20 | 6.4 s / 8.0 s |
 
-The run was on AC power, but with another program using a full CPU core, and Gemini was slow that hour. An earlier run on a quiet machine had the local model at 2.7 s / 4.5 s with no fallbacks (with the previous prompt, whose examples included two benchmark queries). `gemini-2.5-flash` is now answered by `gemini-3.5-flash-lite` (the API's `modelVersion` says so), so the app names that model directly.
+The run was on AC power on a working laptop (other programs open; an IDE language server had been using a full core that day), and Gemini was slow that hour. An earlier run on a quiet machine had the local model at 2.7 s / 4.5 s with no fallbacks (with the previous prompt, whose examples included two benchmark queries). `gemini-2.5-flash` is now answered by `gemini-3.5-flash-lite` (the API's `modelVersion` says so), so the app names that model directly.
 
 - The hosted model is more accurate on the raw answer. Most of the local model's misses are the category, often "furniture".
 - What the shopper sees is just as good locally (20/20), because the app checks the answer against the data and the query. It drops a category the nearest products disagree with, and a price that isn't in the query. For example, "smartwatch under 20k" came back with `minPrice: 50000`, and the app dropped it.
@@ -252,8 +252,8 @@ The run was on AC power, but with another program using a full CPU core, and Gem
 
 **With another week:**
 - Expire unpaid orders and wins (release stock, offer the item to the next bidder).
-- A newer local model when the hardware allows. I measured Qwen3.5-2B (Apache-2.0, 1.28 GB) on the same 20 queries: every filter right on all 17 it answered (the 1.5B: 10/20), but 11.1 s p50 / 20.6 s p90 on this CPU, so it would need a faster machine or a longer deadline. It would also improve the price-guidance wording. Gemma 4 E2B (2.8 GB) didn't fit in this laptop's free memory. Tuning the 1.5B didn't help: thread count makes no difference (generation is memory-bound), and n-gram speculative decoding was slower.
-- A decision model for the category (llama.cpp `/v1/systemone`), only if a better one appears. I tried Julia-1 (168 MB) on the benchmark queries: 113 ms, but the right category on only 12/19, against the chat model's 16/20, and confidently wrong ("headphones" → fashion at 0.92).
+- A newer local model when the hardware allows. I measured Qwen3.5-2B (Apache-2.0, 1.28 GB) on the same 20 queries: every filter right on all 17 it answered (the 1.5B: 10/20), but 11.1 s p50 / 20.6 s p90 on this CPU. Its prompt cache held; writing the answer is the slow part (about 3.5–7 tokens/s here), so it needs a faster machine or a longer deadline. Gemma 4 E2B (2.8 GB) didn't fit in this laptop's free memory. Tuning the 1.5B didn't help: the thread count made no difference to generation speed, and n-gram speculative decoding was slower.
+- A decision model for the category (llama.cpp `/v1/systemone`), only if a better one appears. I tried Julia-1 (168 MB) on the benchmark queries: 113 ms, but the right category on only 12/19, against the chat model's 15–16/20, and confidently wrong ("headphones" → fashion at 0.92).
 - Seller accounts separate from admin, image uploads, and email notifications from the outbox.
 - CSRF tokens and rate limits on login and bids.
 - A service worker so on-device search also works with the network off.
