@@ -250,6 +250,7 @@ A buyer can set a maximum instead of watching the auction (`PUT /api/products/:i
 **With another week:**
 - Expire unpaid orders and wins (release stock, offer the item to the next bidder).
 - Better price-guidance wording: a larger local model (Gemma 4 E2B or Qwen3.5 2B) when the hardware allows, measured with the same benchmark first.
+- A decision model for the category (llama.cpp `/v1/systemone`), only if a better one appears. I tried Julia-1 (168 MB) on the benchmark queries: 113 ms, but the right category on only 12/19, against the chat model's 16/20, and confidently wrong ("headphones" → fashion at 0.92).
 - Seller accounts separate from admin, image uploads, and email notifications from the outbox.
 - CSRF tokens and rate limits on login and bids.
 - A service worker so on-device search also works with the network off.
