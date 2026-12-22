@@ -1,5 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { config } from '../src/config.js';
+import { pool } from '../src/db/pool.js';
+import { backfillEmbeddings } from '../src/services/ai/embeddings.service.js';
 import { wholeSentences } from '../src/services/ai/guidance.service.js';
 import { setProviders } from '../src/services/ai/index.js';
 import { parseQuery } from '../src/services/ai/search.service.js';
@@ -221,5 +223,16 @@ describe('price guidance', () => {
   it('is a 404 for a product that does not exist', async () => {
     setProviders({ chat: throwingChat().provider });
     expect((await guidance(999999)).status).toBe(404);
+  });
+});
+
+describe('embedding backfill', () => {
+  it('embeds products that have no vector, then has nothing left to do', async () => {
+    // a fresh row: updated_at has microseconds, which the update must match exactly (a JS Date would not)
+    const lamp = await createFixed({ title: 'Brass desk lamp', tags: ['lamp'], price: 700, stock: 1 });
+    expect(await backfillEmbeddings(() => {})).toBe(1);
+    const { rows } = await pool.query('select embedding_model from products where id = $1', [lamp]);
+    expect(rows[0].embedding_model).toBe(FAKE_EMBED_MODEL);
+    expect(await backfillEmbeddings(() => {})).toBe(0);
   });
 });

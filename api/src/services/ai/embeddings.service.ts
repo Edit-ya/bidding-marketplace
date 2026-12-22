@@ -28,8 +28,9 @@ export async function backfillEmbeddings(log = console.log): Promise<number> {
   const embedder = getEmbedder();
   let done = 0;
   for (;;) {
-    const { rows } = await pool.query<{ id: number; title: string; tags: string[]; description: string; category: string; updated_at: Date }>(
-      `select p.id, p.title, p.tags, p.description, c.name as category, p.updated_at
+    const { rows } = await pool.query<{ id: number; title: string; tags: string[]; description: string; category: string; stamp: string }>(
+      // updated_at as text: a JS Date drops its microseconds, and then the update below never matches
+      `select p.id, p.title, p.tags, p.description, c.name as category, p.updated_at::text as stamp
          from products p join categories c on c.id = p.category_id
         where p.embedding_model is distinct from $1 or p.embedding is null
         order by p.id limit 16`,
@@ -37,14 +38,17 @@ export async function backfillEmbeddings(log = console.log): Promise<number> {
     );
     if (!rows.length) break;
     const vectors = await embedder.embed(rows.map(productDocument), 'document');
+    let saved = 0;
     for (let i = 0; i < rows.length; i++) {
       // Only if the row wasn't edited meanwhile: an edit nulls the vector, so the next pass embeds the new text.
-      await pool.query(
-        'update products set embedding = $2::vector, embedding_model = $3 where id = $1 and updated_at = $4',
-        [rows[i].id, toVectorLiteral(vectors[i]), embedder.model, rows[i].updated_at],
+      const res = await pool.query(
+        'update products set embedding = $2::vector, embedding_model = $3 where id = $1 and updated_at = $4::timestamptz',
+        [rows[i].id, toVectorLiteral(vectors[i]), embedder.model, rows[i].stamp],
       );
+      saved += res.rowCount ?? 0;
     }
-    done += rows.length;
+    done += saved;
+    if (!saved) break; // every row changed under us: stop rather than spin; the edit itself schedules another run
   }
   if (done) log(`embeddings: embedded ${done} product(s) with ${embedder.model}`);
   return done;
