@@ -22,10 +22,22 @@ interface Spec {
   relativeFloor: number;
 }
 
-let indexPromise: Promise<{ model: string; items: IndexItem[] }> | null = null;
+let index: { at: number; promise: Promise<{ model: string; items: IndexItem[] }> } | null = null;
 let specPromise: Promise<Spec> | null = null;
+const INDEX_MAX_AGE_MS = 60_000; // prices change with every bid, and admins add products
 
-const getIndex = () => (indexPromise ??= api.get<{ model: string; items: IndexItem[] }>('/embeddings/index'));
+/** The product vectors, fetched again once a minute old; a failed fetch is retried on the next search. */
+function getIndex() {
+  if (!index || Date.now() - index.at > INDEX_MAX_AGE_MS) {
+    const promise = api.get<{ model: string; items: IndexItem[] }>('/embeddings/index');
+    const entry = { at: Date.now(), promise };
+    promise.catch(() => {
+      if (index === entry) index = null;
+    });
+    index = entry;
+  }
+  return index.promise;
+}
 const getSpec = () => (specPromise ??= api.get<Spec>('/search/spec'));
 
 /**
@@ -35,11 +47,6 @@ const getSpec = () => (specPromise ??= api.get<Spec>('/search/spec'));
 export async function warmUpLlm(): Promise<void> {
   const spec = await getSpec();
   await completeJson(spec.system, 'warm up', spec.jsonSchema);
-}
-
-/** Drop the cached index (after an admin edit, say). */
-export function resetOnDeviceIndex() {
-  indexPromise = null;
 }
 
 export interface OnDeviceResult {

@@ -23,14 +23,19 @@ export async function signup(name: string, email: string, password: string): Pro
   }
 }
 
+/** Compared against when the email is unknown, so that answer takes as long as a wrong password. */
+const NO_USER_HASH = '$2b$10$6JD02ZKk6dbF9kEPESNZG.c0xNAaiwlLY4vAICtfM70wTLWlKLfjG';
+
 export async function login(email: string, password: string): Promise<PublicUser> {
   const { rows } = await pool.query<PublicUser & { password_hash: string }>(
     `select ${USER_COLUMNS}, password_hash from users where email = $1`,
     [email.trim().toLowerCase()],
   );
   const user = rows[0];
-  // same error for unknown email and wrong password, so emails can't be probed
-  if (!user || !(await bcrypt.compare(password, user.password_hash))) {
+  // Same error, same time, for an unknown email and a wrong password. (Signup does say "email taken":
+  // any signup form has to.)
+  const ok = await bcrypt.compare(password, user?.password_hash ?? NO_USER_HASH);
+  if (!user || !ok) {
     throw new HttpError(401, 'BAD_CREDENTIALS', 'Wrong email or password');
   }
   const { password_hash: _hash, ...rest } = user;

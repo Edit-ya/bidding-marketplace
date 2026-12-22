@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Loader2Icon, LogInIcon, PackageCheckIcon, ShoppingCartIcon } from 'lucide-react';
+import { InfoIcon, Loader2Icon, LogInIcon, PackageCheckIcon, ShoppingCartIcon } from 'lucide-react';
 import { QtyStepper } from '@/components/qty-stepper';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -76,7 +76,11 @@ export function FixedPanel({ product }: { product: ProductDetail }) {
         </div>
       </div>
 
-      {soldOut ? (
+      {product.seller.isYou ? (
+        <p className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
+          <InfoIcon className="size-4 shrink-0" /> This is your listing, so you can't buy it.
+        </p>
+      ) : soldOut ? (
         <Button size="lg" className="w-full" disabled>
           Out of stock
         </Button>

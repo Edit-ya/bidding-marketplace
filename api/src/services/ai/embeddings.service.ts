@@ -28,8 +28,8 @@ export async function backfillEmbeddings(log = console.log): Promise<number> {
   const embedder = getEmbedder();
   let done = 0;
   for (;;) {
-    const { rows } = await pool.query<{ id: number; title: string; tags: string[]; description: string; category: string }>(
-      `select p.id, p.title, p.tags, p.description, c.name as category
+    const { rows } = await pool.query<{ id: number; title: string; tags: string[]; description: string; category: string; updated_at: Date }>(
+      `select p.id, p.title, p.tags, p.description, c.name as category, p.updated_at
          from products p join categories c on c.id = p.category_id
         where p.embedding_model is distinct from $1 or p.embedding is null
         order by p.id limit 16`,
@@ -38,11 +38,11 @@ export async function backfillEmbeddings(log = console.log): Promise<number> {
     if (!rows.length) break;
     const vectors = await embedder.embed(rows.map(productDocument), 'document');
     for (let i = 0; i < rows.length; i++) {
-      await pool.query('update products set embedding = $2::vector, embedding_model = $3 where id = $1', [
-        rows[i].id,
-        toVectorLiteral(vectors[i]),
-        embedder.model,
-      ]);
+      // Only if the row wasn't edited meanwhile: an edit nulls the vector, so the next pass embeds the new text.
+      await pool.query(
+        'update products set embedding = $2::vector, embedding_model = $3 where id = $1 and updated_at = $4',
+        [rows[i].id, toVectorLiteral(vectors[i]), embedder.model, rows[i].updated_at],
+      );
     }
     done += rows.length;
   }

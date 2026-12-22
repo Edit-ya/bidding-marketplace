@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -18,7 +19,9 @@ export const config = {
   isProduction: env.NODE_ENV === 'production',
   port: int(env.PORT, 4000),
   databaseUrl: (isTest ? env.TEST_DATABASE_URL : env.DATABASE_URL) ?? 'postgres://postgres:postgres@localhost:5432/marketplace',
-  jwtSecret: env.JWT_SECRET ?? 'dev-only-secret-change-me',
+  // Without JWT_SECRET, production picks a random secret per start (sessions end on restart) rather than
+  // a well-known default anyone could sign an admin token with.
+  jwtSecret: env.JWT_SECRET || (env.NODE_ENV === 'production' ? randomBytes(32).toString('hex') : 'dev-only-secret-change-me'),
   seedOnBoot: (env.SEED_ON_BOOT ?? 'true') === 'true',
 
   ai: {

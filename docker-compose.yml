@@ -57,7 +57,7 @@ services:
     environment:
       PORT: 4000
       DATABASE_URL: postgres://postgres:postgres@db:5432/marketplace
-      JWT_SECRET: ${JWT_SECRET:-dev-only-change-me}
+      JWT_SECRET: ${JWT_SECRET:-} # unset: a random secret per start (logins end when the app restarts)
       SEED_ON_BOOT: "true"
       AI_PROVIDER: ${AI_PROVIDER:-local}
       LLM_BASE_URL: http://llm:8080/v1

@@ -1,5 +1,5 @@
 import { isPgError, PG, pool, tx, type Db } from '../db/pool.js';
-import { badRequest, conflict, notFound } from '../middleware/errors.js';
+import { badRequest, conflict, forbidden, notFound } from '../middleware/errors.js';
 import { emit } from './events.service.js';
 import { createOrder, getOrder } from './orders.service.js';
 
@@ -21,13 +21,14 @@ export async function getCart(userId: number) {
   return { items: rows, subtotal: rows.reduce((s, i) => s + i.qty * i.unitPrice, 0) };
 }
 
-async function fixedProduct(productId: number) {
-  const { rows } = await pool.query<{ listing_type: string; stock: number; title: string }>(
-    'select listing_type, stock, title from products where id = $1',
+async function fixedProduct(productId: number, userId: number) {
+  const { rows } = await pool.query<{ listing_type: string; stock: number; title: string; seller_id: number }>(
+    'select listing_type, stock, title, seller_id from products where id = $1',
     [productId],
   );
   if (!rows[0]) throw notFound('Product not found');
   if (rows[0].listing_type !== 'fixed') throw badRequest('NOT_FIXED_PRICE', 'Auction items cannot go in the cart');
+  if (rows[0].seller_id === userId) throw forbidden('OWN_ITEM', "You can't buy your own listing");
   return rows[0];
 }
 
@@ -37,7 +38,7 @@ export async function setQty(userId: number, productId: number, qty: number) {
     await pool.query('delete from cart_items where user_id = $1 and product_id = $2', [userId, productId]);
     return getCart(userId);
   }
-  const p = await fixedProduct(productId);
+  const p = await fixedProduct(productId, userId);
   if (qty > p.stock) {
     throw conflict('OUT_OF_STOCK', p.stock === 0 ? `"${p.title}" is out of stock` : `Only ${p.stock} left of "${p.title}"`, {
       productId,

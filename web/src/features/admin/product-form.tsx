@@ -319,6 +319,7 @@ function ProductFormBody({
   onDone: () => void;
 }) {
   const [f, setF] = useState<FormState>(initial);
+  const [opened] = useState(initial); // `initial` follows live updates; untouched fields are judged against this
   const [errors, setErrors] = useState<Errors>({});
   const categories = useCategories();
   const save = useSaveProduct(productId);
@@ -341,8 +342,8 @@ function ProductFormBody({
     // Untouched time fields keep the server's exact times (from the freshest copy: anti-sniping may have moved endAt).
     const latest = productId !== null ? qc.getQueryData<ProductDetail>(qk.product(productId))?.auction : undefined;
     const times = {
-      startAt: latest && f.startAt === initial.startAt ? latest.startAt : undefined,
-      endAt: latest && f.endAt === initial.endAt ? latest.endAt : undefined,
+      startAt: latest && f.startAt === opened.startAt ? latest.startAt : undefined,
+      endAt: latest && f.endAt === opened.endAt ? latest.endAt : undefined,
     };
     save.mutate(toInput(f, times), {
       onSuccess: (p) => {

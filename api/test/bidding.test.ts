@@ -174,6 +174,9 @@ describe('placing a bid', () => {
     const fixed = await createFixed({ price: 1000, stock: 3 });
     res = await placeBid(agents[0], fixed, 1000);
     expect(res.status).toBe(404);
+    res = await sellerAgent.post('/api/cart').send({ productId: fixed, qty: 1 }); // nor buy their own fixed item
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('OWN_ITEM');
 
     expect(await bidRows(id)).toHaveLength(0);
     expect(await auctionRow(id)).toMatchObject({ status: 'open', bid_count: 0, current_amount: null });

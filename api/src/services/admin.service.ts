@@ -86,9 +86,7 @@ const sameTime = (a: Date, b: Date) => Math.abs(a.getTime() - b.getTime()) < 100
  */
 export async function updateProduct(admin: AuthUser, id: number, input: ProductInput) {
   await tx(async (c) => {
-    const { rows } = await c.query<{ listing_type: string }>('select listing_type from products where id = $1 for update', [id]);
-    if (!rows[0]) throw notFound('Product not found');
-    await assertCategory(c, input.categoryId);
+    // Auction row first, then the product: the order bids, Buy-Now and the closer lock them in, so no deadlock.
     const { rows: aRows } = await c.query<{
       bid_count: number;
       status: string;
@@ -100,6 +98,9 @@ export async function updateProduct(admin: AuthUser, id: number, input: ProductI
       end_at: Date;
     }>('select * from auctions where product_id = $1 for update', [id]);
     const existing = aRows[0];
+    const { rows } = await c.query<{ listing_type: string }>('select listing_type from products where id = $1 for update', [id]);
+    if (!rows[0]) throw notFound('Product not found');
+    await assertCategory(c, input.categoryId);
 
     if (existing) {
       const a = input.auction;
