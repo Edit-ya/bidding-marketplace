@@ -199,12 +199,12 @@ A buyer can set a maximum instead of watching the auction (`PUT /api/products/:i
   - First visit: about 80 s, mostly the download.
   - Later visits: about 14 s to load from the browser cache and compile the JSON grammar.
   - Then 4–5 s per query: about 1.6 s prefill plus about 30 output tokens at about 8.5 tokens/s.
-- **The benchmark's 20 queries, same grading**, run in headless Edge on the same GPU:
-  - Valid JSON 20/20. Category right on 17/20, better than the 1.5B's 15/20.
+- **The benchmark's 20 queries, same grading**, run in headless Edge on the same GPU, with the earlier prompt (whose examples included two of these queries; not re-run since):
+  - Valid JSON 20/20. Category right on 17/20; the server's 1.5B got 15–16/20.
   - Expected item in the top 3 on **20/20**. The model call takes 4.0 s p50 (same scores when re-run after the listing-type check).
   - The raw answers are weak: all four filters right on only 5/20. The 0.5B model copies "under 50,000" from a prompt example into 14 answers.
   - The app's price check drops any price that isn't written in the query, and that is what makes such a small model usable.
-- On this laptop the server's 1.5B model on CPU is a little faster: 2.7 s p50 for the whole search. The on-device mode shows the whole pipeline can run on the device and that both sides use the same prompt, schema and embedding file. On a phone, it is the meaning search that is cheap enough to always use.
+- On this laptop the server's 1.5B model on CPU is about as fast: 2.7 s p50 for the whole search on a quiet machine, 4.5 s with another program busy. The on-device mode shows the whole pipeline can run on the device and that both sides use the same prompt, schema and embedding file. On a phone, it is the meaning search that is cheap enough to always use.
 
 **Models (all open, Apache-2.0):**
 - **Chat:** Qwen2.5-1.5B-Instruct (Q4_K_M, 1.1 GB), served by llama.cpp's `llama-server`. I chose it over Ollama because it is the same engine without a 1.4 GB installer, and because it compiles a JSON schema into a grammar.
@@ -219,8 +219,9 @@ A buyer can set a maximum instead of watching the auction (`PUT /api/products/:i
 2. **Temperature 0,** and a short prompt with four worked examples.
 3. **zod validation** of the result. If it fails, one retry that includes the validation error, then the fallback.
 4. **Check the model against the data and the query.** Each filter must be backed by something real, otherwise it is dropped:
-   - **Category:** kept only if the single closest product by embedding is in that category. Example: the model files "running shoes" under sports, but the shop lists them under fashion; without this check, the filter would hide the right item.
+   - **Category:** kept only if the single closest product by embedding is in that category. Example: the model has filed "running shoes" under sports and under furniture, but the shop lists them under fashion; without this check, the filter would hide the right item.
    - **Price:** kept only if that amount is written in the query. "smartwatch under 20k" once came back with `minPrice: 50000`. When the query has exactly one amount and the model gave only one price field, a made-up number is replaced by the query's amount instead of dropped.
+   - **One amount is one bound,** on the side the query's words say ("under"/"below" = max, "over"/"above" = min). The 1.5B model answers "red leather sofa under 50k" with min and max both 50000.
    - **Listing type:** decided by code from the query's words, not by the model. "auction"/"bid" means auction, "buy now"/"fixed price" means fixed, and nothing means any. That is the rule the prompt gives the model, but the 1.5B model answered "fixed" for "old coins to bid on" and "auction" for "retro toys for collectors".
    - Both the server and the on-device search apply these checks.
 5. **Timeouts:** every call gives up after `AI_TIMEOUT_MS` (8 s natively, 15 s in Docker; price guidance gets twice that because it writes a sentence), and the feature falls back. The rest of the app never waits on a model. The app sends one warm-up request once the model answers, so its prompt is already cached when the first shopper searches.
@@ -229,14 +230,16 @@ A buyer can set a maximum instead of watching the auction (`PUT /api/products/:i
 
 | | Valid JSON | All 4 filters right (raw answer) | Expected item in top 3 | Search p50 / p90 |
 |---|---|---|---|---|
-| **Local** Qwen2.5 1.5B (llama.cpp) | 20/20, no fallbacks | 12/20 | 20/20 | 2.7 s / 4.5 s |
-| **Hosted** Gemini 2.5 Flash | 17/20; 3 fell back (two HTTP 503 "high demand", one past the 8 s deadline) | 16/20 (16 of the 17 it answered) | 20/20 | 2.0 s / 5.0 s |
+| **Local** Qwen2.5 1.5B (llama.cpp) | 18/20; 2 fell back (past the 8 s deadline) | 10/20 | 20/20 | 4.5 s / 8.0 s |
+| **Hosted** Gemini 3.5 Flash-Lite | 14/20; 6 fell back (past the 8 s deadline) | 15/20 (every one of its 14 answers was right) | 20/20 | 6.4 s / 8.0 s |
 
-- The hosted model is more accurate on the raw answer. The local one mostly gets the category wrong, and often guesses "furniture".
+The run was on AC power, but with another program using a full CPU core, and Gemini was slow that hour. An earlier run on a quiet machine had the local model at 2.7 s / 4.5 s with no fallbacks (with the previous prompt, whose examples included two benchmark queries). `gemini-2.5-flash` is now answered by `gemini-3.5-flash-lite` (the API's `modelVersion` says so), so the app names that model directly.
+
+- The hosted model is more accurate on the raw answer. Most of the local model's misses are the category, often "furniture".
 - What the shopper sees is just as good locally (20/20), because the app checks the answer against the data and the query. It drops a category the nearest products disagree with, and a price that isn't in the query. For example, "smartwatch under 20k" came back with `minPrice: 50000`, and the app dropped it.
-- To be fair to the hosted model: local was 19/20 before the listing-type check, which I added after "old coins to bid on", one of these 20 queries, came back as "fixed".
+- To be fair to the hosted model: two of the checks were written after a query in this set failed. The listing-type check came after "old coins to bid on" came back "fixed" (top 3 was 19/20 before it), and the one-amount rule came after "red leather sofa under 50k".
 - The local model also needs no key, costs nothing per query, and keeps queries on the machine.
-- The hosted run also shows why every AI call has a deadline and a fallback: 3 of Gemini's 20 calls failed, and those searches still returned keyword results.
+- Both runs show why every AI call has a deadline and a fallback: 6 of Gemini's 20 calls and 2 of the local model's ran past 8 s, and those searches still returned keyword results.
 
 ## Trade-offs and what I'd do with another week
 
