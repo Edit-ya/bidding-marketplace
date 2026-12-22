@@ -252,7 +252,7 @@ The run was on AC power, but with another program using a full CPU core, and Gem
 
 **With another week:**
 - Expire unpaid orders and wins (release stock, offer the item to the next bidder).
-- Better price-guidance wording: a larger local model (Gemma 4 E2B or Qwen3.5 2B) when the hardware allows, measured with the same benchmark first.
+- A newer local model when the hardware allows. I measured Qwen3.5-2B (Apache-2.0, 1.28 GB) on the same 20 queries: every filter right on all 17 it answered (the 1.5B: 10/20), but 11.1 s p50 / 20.6 s p90 on this CPU, so it would need a faster machine or a longer deadline. It would also improve the price-guidance wording. Gemma 4 E2B (2.8 GB) didn't fit in this laptop's free memory. Tuning the 1.5B didn't help: thread count makes no difference (generation is memory-bound), and n-gram speculative decoding was slower.
 - A decision model for the category (llama.cpp `/v1/systemone`), only if a better one appears. I tried Julia-1 (168 MB) on the benchmark queries: 113 ms, but the right category on only 12/19, against the chat model's 16/20, and confidently wrong ("headphones" → fashion at 0.92).
 - Seller accounts separate from admin, image uploads, and email notifications from the outbox.
 - CSRF tokens and rate limits on login and bids.
