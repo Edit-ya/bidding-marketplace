@@ -53,8 +53,9 @@ export function SearchBox({ className, id }: { className?: string; id?: string }
   const run = (q: string, m: SearchMode) => {
     const query = q.trim();
     if (m !== 'keyword') {
-      // AI search derives its own category/type/price filters from the text.
-      navigate({ pathname: '/', search: catalogueSearch({ ...DEFAULT_STATE, q: query, mode: m }) });
+      // AI search derives its own category/type/price filters from the text, and its results come in
+      // order of meaning, so the sort box says "Best match" (not the browsing default, "Newest").
+      navigate({ pathname: '/', search: catalogueSearch({ ...DEFAULT_STATE, q: query, mode: m, sort: 'relevance' }) });
       return;
     }
     const base = onCatalogue && urlState.mode === 'keyword' ? urlState : DEFAULT_STATE;
