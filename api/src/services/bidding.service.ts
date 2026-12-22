@@ -4,6 +4,7 @@ import { isPgError, PG, pool, tx } from '../db/pool.js';
 import type { AuthUser } from '../middleware/auth.js';
 import { badRequest, conflict, forbidden, notFound } from '../middleware/errors.js';
 import { formatINR } from '../utils/money.js';
+import { MAX_INT } from '../schemas/index.js';
 import { maskName } from '../utils/mask.js';
 import { emit } from './events.service.js';
 import { createOrder, getOrder } from './orders.service.js';
@@ -55,7 +56,6 @@ export function nextMinimum(a: Pick<AuctionState, 'current_amount' | 'starting_p
   return a.current_amount == null ? a.starting_price : a.current_amount + a.min_increment;
 }
 
-const MAX_INT = 2_147_483_647; // the bids.amount and max_bids.max_amount int columns
 
 function checkAmount(amount: number): void {
   if (!Number.isSafeInteger(amount) || amount <= 0) throw badRequest('BAD_AMOUNT', 'Enter a bid in whole rupees');

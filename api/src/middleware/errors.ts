@@ -1,5 +1,6 @@
 import type { ErrorRequestHandler, RequestHandler } from 'express';
 import { ZodError } from 'zod';
+import { isPgError, PG } from '../db/pool.js';
 
 /** An error with an HTTP status and a machine-readable code; anything else in `extra` is sent too. */
 export class HttpError extends Error {
@@ -44,6 +45,11 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     res.status(status).json(
       status === 404 ? { error: 'Not found', code: 'NOT_FOUND' } : { error: 'Bad request', code: 'BAD_REQUEST' },
     );
+    return;
+  }
+  // Postgres "numeric value out of range": a number from the request that the schemas let through
+  if (isPgError(err, PG.numericOutOfRange)) {
+    res.status(400).json({ error: 'A number in the request is too large', code: 'BAD_PARAM' });
     return;
   }
   console.error(err);

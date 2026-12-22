@@ -25,6 +25,7 @@ export async function tx<T>(fn: (client: pg.PoolClient) => Promise<T>): Promise<
 export const PG = {
   uniqueViolation: '23505',
   checkViolation: '23514',
+  numericOutOfRange: '22003',
 } as const;
 
 export function isPgError(err: unknown, code: string): boolean {

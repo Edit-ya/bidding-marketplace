@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { config } from '../../config.js';
 import { pool } from '../../db/pool.js';
 import type { AuthUser } from '../../middleware/auth.js';
+import { MAX_INT } from '../../schemas/index.js';
 import { getSummaries, listProducts, productFilters, type ProductQuery, type ProductSummary } from '../products.service.js';
 import { embedQuery, toVectorLiteral } from './embeddings.service.js';
 import { getChat, getEmbedder } from './index.js';
@@ -142,7 +143,8 @@ export function priceMentions(query: string): number[] {
  */
 function checkPrice(value: number | null, query: string, onlyPriceField: boolean): number | null {
   if (value == null) return null;
-  const mentioned = priceMentions(query);
+  const mentioned = priceMentions(query).filter((n) => n <= MAX_INT); // "under 99999999999" is no filter
+
   if (mentioned.includes(value)) return value;
   if (onlyPriceField && mentioned.length === 1) return mentioned[0];
   return null;
