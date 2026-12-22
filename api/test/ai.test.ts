@@ -168,22 +168,41 @@ describe('price guidance', () => {
     expect(chat.completeJson).toHaveBeenCalled(); // there were enough comparables: the model really was asked
   });
 
-  it('says "unavailable" when the model cites listings that were not given to it', async () => {
-    const chat = fakeChat(async () => ({ verdict: 'low', reasoning: 'Cheaper than every similar sofa listed.', comparedIds: [999999] }));
+  it('says "unavailable" when the model answers badly twice', async () => {
+    const chat = fakeChat(async () => ({ reasoning: 'ok' })); // fails the length check
     setProviders({ chat: chat.provider });
     const res = await guidance(ids.cheapSofa);
     expect(res.body).toEqual({ mode: 'unavailable', notice: expect.any(String) });
     expect(chat.completeJson).toHaveBeenCalledTimes(2);
   });
 
-  it('returns the verdict with the real compared listings when the model answers properly', async () => {
+  it('returns the verdict with the three listings it was worked out from, same category first', async () => {
+    const chat = fakeChat(async () => ({ reasoning: 'At ₹800 it is well below the ₹4,500 velvet sofa.' }));
+    setProviders({ chat: chat.provider });
+    const res = await guidance(ids.cheapSofa);
+    expect(res.body).toMatchObject({ mode: 'ai', verdict: 'low', reasoning: 'At ₹800 it is well below the ₹4,500 velvet sofa.' });
+    const compared = res.body.compared.map((p: { id: number }) => p.id);
+    expect(compared).toHaveLength(3);
+    expect(compared.slice(0, 2).sort()).toEqual([ids.dearSofa, ids.auctionSofa].sort());
+  });
+
+  it('takes the verdict from the prices, not the model, and hands the model the comparisons worked out', async () => {
+    // what the 1.5B model did live: a verdict its own numbers contradict, and text cut mid-sentence
     const chat = fakeChat(async () => ({
-      verdict: 'low',
-      reasoning: 'At ₹800 it is well below the ₹4,500 velvet sofa.',
-      comparedIds: [ids.dearSofa],
+      verdict: 'high',
+      reasoning: 'At ₹800 it is well below the ₹4,500 velvet sofa. The other listings are also more exp',
     }));
     setProviders({ chat: chat.provider });
     const res = await guidance(ids.cheapSofa);
-    expect(res.body).toMatchObject({ mode: 'ai', verdict: 'low', compared: [{ id: ids.dearSofa, title: 'Velvet sofa' }] });
+    expect(res.body).toMatchObject({ mode: 'ai', verdict: 'low', reasoning: 'At ₹800 it is well below the ₹4,500 velvet sofa.' });
+    const { user } = chat.completeJson.mock.calls[0][0];
+    expect(user).toContain('Verdict: LOW');
+    expect(user).not.toMatch(/middle price/); // no ratio for the model to parrot
+    expect(user).toMatch(/"Velvet sofa", fixed price ₹4,500: the item costs 82% less/);
+  });
+
+  it('is a 404 for a product that does not exist', async () => {
+    setProviders({ chat: throwingChat().provider });
+    expect((await guidance(999999)).status).toBe(404);
   });
 });
