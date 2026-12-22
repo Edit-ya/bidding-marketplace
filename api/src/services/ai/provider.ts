@@ -25,12 +25,6 @@ export interface EmbeddingProvider {
   health(signal: AbortSignal): Promise<boolean>;
 }
 
-export class AiUnavailableError extends Error {
-  constructor(message: string, public cause?: unknown) {
-    super(message);
-  }
-}
-
 /** Runs one schema-constrained call, validates it with zod, retries once with the error, else throws. */
 export async function generateValidated<T>(
   chat: ChatProvider,
@@ -70,10 +64,10 @@ export async function generateValidated<T>(
         continue;
       }
       // timeouts and connection errors are not worth a retry: fall back straight away
-      throw new AiUnavailableError(`${chat.name} failed: ${(err as Error).message}`, err);
+      throw new Error(`${chat.name} failed: ${(err as Error).message}`, { cause: err });
     } finally {
       clearTimeout(timer);
     }
   }
-  throw new AiUnavailableError(`${chat.name} returned invalid output twice`, lastError);
+  throw new Error(`${chat.name} returned invalid output twice`, { cause: lastError });
 }

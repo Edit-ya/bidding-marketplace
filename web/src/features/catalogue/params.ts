@@ -11,12 +11,6 @@ import type { CatalogueSort, ProductTypeFilter, SmartFilters } from '@/lib/types
  */
 export type SearchMode = 'keyword' | 'smart' | 'device';
 
-export const SEARCH_MODES: Record<SearchMode, { label: string; enabled: boolean }> = {
-  keyword: { label: 'Keyword', enabled: true },
-  smart: { label: 'Smart search', enabled: true },
-  device: { label: 'On-device', enabled: true },
-};
-
 /** Everything the catalogue shows lives in the URL, so refresh/back/share keep it. */
 export interface CatalogueState {
   q: string;

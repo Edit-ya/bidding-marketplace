@@ -2,7 +2,6 @@
 import { api } from './api';
 import type {
   AdminStats,
-  AiStatus,
   Bid,
   Cart,
   Category,
@@ -89,7 +88,6 @@ export const adminApi = {
 };
 
 export const aiApi = {
-  status: () => api.get<AiStatus>('/ai/status'),
   smartSearch: (query: string, signal?: AbortSignal) =>
     api.post<SmartSearchResponse>('/search/smart', { query }, { signal }),
   similar: (id: number) => api.get<SimilarResponse>(`/products/${id}/similar`),

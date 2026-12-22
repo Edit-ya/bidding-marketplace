@@ -203,7 +203,6 @@ export interface SmartSearchResponse {
   filters: SmartFilters;
   mode: AiMode;
   notice?: string;
-  suggestions?: string[];
 }
 
 export interface SimilarResponse {
@@ -215,11 +214,6 @@ export type Verdict = 'low' | 'fair' | 'high';
 export type GuidanceResponse =
   | { mode: 'ai'; verdict: Verdict; reasoning: string; compared: ProductSummary[] }
   | { mode: 'unavailable'; notice: string };
-
-export interface AiStatus {
-  chat: { provider: string; model: string; ok: boolean };
-  embeddings: { provider: string; model: string; ok: boolean };
-}
 
 // ---- Errors ----
 

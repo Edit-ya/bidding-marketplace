@@ -15,16 +15,10 @@
 models
 **/*.gguf
 **/*.onnx
-web/public/models
-web/public/ort
 
 # tests, docs, tooling
 api/test
-web/test
 **/*.test.ts
-**/*.test.tsx
-**/*.spec.ts
-**/*.spec.tsx
 docs
 logs
 .git

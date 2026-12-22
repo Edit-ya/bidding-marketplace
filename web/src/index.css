@@ -18,14 +18,11 @@
   --popover-foreground: var(--color-zinc-900);
   --primary: #4f46e5;
   --primary-foreground: #ffffff;
-  --secondary: var(--color-zinc-100);
-  --secondary-foreground: var(--color-zinc-900);
   --muted: var(--color-zinc-100);
   --muted-foreground: var(--color-zinc-600);
   --accent: var(--color-zinc-100);
   --accent-foreground: var(--color-zinc-900);
   --destructive: var(--color-red-600);
-  --destructive-foreground: #ffffff;
   --border: var(--color-zinc-200);
   --input: var(--color-zinc-300);
   --ring: #6366f1;
@@ -41,14 +38,11 @@
   --popover-foreground: var(--color-zinc-50);
   --primary: #818cf8;
   --primary-foreground: var(--color-zinc-950);
-  --secondary: var(--color-zinc-800);
-  --secondary-foreground: var(--color-zinc-50);
   --muted: var(--color-zinc-800);
   --muted-foreground: var(--color-zinc-400);
   --accent: var(--color-zinc-800);
   --accent-foreground: var(--color-zinc-50);
   --destructive: var(--color-red-500);
-  --destructive-foreground: #ffffff;
   --border: var(--color-zinc-800);
   --input: var(--color-zinc-700);
   --ring: #818cf8;
@@ -64,14 +58,11 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
-  --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -81,7 +72,6 @@
   --radius-lg: calc(var(--radius) + 2px);
   --radius-xl: calc(var(--radius) + 4px);
   --radius-2xl: 1rem;
-  --radius-pill: 999px;
 
   --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans',
     sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji';

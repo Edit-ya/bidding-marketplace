@@ -1,13 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { SearchIcon, SmartphoneIcon, SparklesIcon, XIcon, type LucideIcon } from 'lucide-react';
-import {
-  catalogueSearch,
-  DEFAULT_STATE,
-  parseCatalogue,
-  SEARCH_MODES,
-  type SearchMode,
-} from '@/features/catalogue/params';
+import { catalogueSearch, DEFAULT_STATE, parseCatalogue, type SearchMode } from '@/features/catalogue/params';
 import { cn } from '@/lib/utils';
 
 const MODE_KEY = 'bidly-search-mode';
@@ -49,7 +43,7 @@ export function SearchBox({ className, id }: { className?: string; id?: string }
   const [mode, setMode] = useState<SearchMode>(onCatalogue && urlState.mode !== 'keyword' ? urlState.mode : savedMode());
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Keep the box in sync with the URL (back/forward, chip removal, suggestions).
+  // Keep the box in sync with the URL (back/forward, chip removal).
   useEffect(() => {
     if (!onCatalogue) return;
     setValue(urlState.q);
@@ -75,7 +69,6 @@ export function SearchBox({ className, id }: { className?: string; id?: string }
 
   const toggleMode = (target: SearchMode) => {
     const next: SearchMode = mode === target ? 'keyword' : target;
-    if (!SEARCH_MODES[next].enabled) return;
     setMode(next);
     try {
       localStorage.setItem(MODE_KEY, next);
@@ -126,7 +119,7 @@ export function SearchBox({ className, id }: { className?: string; id?: string }
             <XIcon className="size-3.5" />
           </button>
         )}
-        {AI_MODES.filter((m) => SEARCH_MODES[m.mode].enabled).map(({ mode: m, label, Icon, on, off }) => {
+        {AI_MODES.map(({ mode: m, label, Icon, on, off }) => {
           const active = mode === m;
           return (
             <button

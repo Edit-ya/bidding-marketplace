@@ -2,7 +2,7 @@ import { lazy, Suspense } from 'react';
 import { createBrowserRouter, RouterProvider } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RootLayout } from '@/components/layout/root-layout';
-import { PageSkeleton, RequireAdmin, RequireAuth } from '@/features/auth/guards';
+import { PageSkeleton, RequireAuth } from '@/features/auth/guards';
 import { LoginPage, SignupPage } from '@/features/auth/auth-pages';
 import { AccountPage } from '@/features/account/account-page';
 import { CataloguePage } from '@/features/catalogue/catalogue-page';
@@ -56,11 +56,11 @@ const router = createBrowserRouter([
       {
         path: 'admin',
         element: (
-          <RequireAdmin>
+          <RequireAuth admin>
             <Suspense fallback={<PageSkeleton />}>
               <AdminPage />
             </Suspense>
-          </RequireAdmin>
+          </RequireAuth>
         ),
       },
       { path: '*', element: <NotFoundPage /> },

@@ -42,15 +42,13 @@ function chipLabels(f: SmartFilters, catName: (slug: string) => string): { key: 
   return out;
 }
 
-/** Filters the AI pulled out of a smart query, as removable chips, plus the fallback notice and "Did you mean". */
+/** Filters the AI pulled out of a smart query, as removable chips, plus the fallback notice. */
 export function SmartSearchSummary({
   data,
   onRemove,
-  onSuggestion,
 }: {
   data: SmartSearchResponse;
   onRemove: (key: ChipKey) => void;
-  onSuggestion: (q: string) => void;
 }) {
   const { data: categories } = useCategories();
   const chips = chipLabels(data.filters, (s) => categoryName(categories, s));
@@ -81,21 +79,6 @@ export function SmartSearchSummary({
             <Chip key={c.key} onRemove={() => onRemove(c.key)} className="border-primary/30 bg-primary/5">
               {c.label}
             </Chip>
-          ))}
-        </div>
-      )}
-      {data.suggestions && data.suggestions.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-medium text-muted-foreground">Did you mean</span>
-          {data.suggestions.map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => onSuggestion(s)}
-              className="inline-flex h-7 items-center rounded-full border border-dashed border-primary/40 px-3 text-[13px] font-medium text-primary transition hover:bg-primary/5"
-            >
-              {s}
-            </button>
           ))}
         </div>
       )}

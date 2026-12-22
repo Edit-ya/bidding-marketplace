@@ -13,7 +13,8 @@
     "db:seed": "tsx --env-file-if-exists=../.env src/scripts/seed.ts",
     "db:reset": "tsx --env-file-if-exists=../.env src/scripts/reset.ts",
     "reseed": "node dist/scripts/reset.js",
-    "benchmark": "tsx --env-file-if-exists=../.env src/scripts/benchmark.ts"
+    "benchmark": "tsx --env-file-if-exists=../.env src/scripts/benchmark.ts",
+    "images": "node scripts/generate-images.mjs"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",

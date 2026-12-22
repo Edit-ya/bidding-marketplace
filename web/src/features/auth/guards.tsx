@@ -23,23 +23,13 @@ function AuthUnavailable({ error, onRetry }: { error: unknown; onRetry: () => vo
   );
 }
 
-/** Logged-out users go to /login?next=<here>, and come back after logging in. */
-export function RequireAuth({ children }: { children: ReactNode }) {
-  const { user, isLoading, error, retry } = useAuth();
-  const location = useLocation();
-  if (isLoading) return <PageSkeleton />;
-  if (error) return <AuthUnavailable error={error} onRetry={retry} />;
-  if (!user) return <Navigate to={loginHref(location.pathname + location.search)} replace />;
-  return children;
-}
-
-/** Admin-only pages: everyone else is sent home. */
-export function RequireAdmin({ children }: { children: ReactNode }) {
+/** Logged-out users go to /login?next=<here>, and come back after logging in. With `admin`, non-admins are sent home. */
+export function RequireAuth({ children, admin = false }: { children: ReactNode; admin?: boolean }) {
   const { user, isLoading, isAdmin, error, retry } = useAuth();
   const location = useLocation();
   if (isLoading) return <PageSkeleton />;
   if (error) return <AuthUnavailable error={error} onRetry={retry} />;
   if (!user) return <Navigate to={loginHref(location.pathname + location.search)} replace />;
-  if (!isAdmin) return <Navigate to="/" replace />;
+  if (admin && !isAdmin) return <Navigate to="/" replace />;
   return children;
 }

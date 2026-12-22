@@ -13,8 +13,6 @@ coverage/
 models/
 *.gguf
 *.onnx
-web/public/models/
-web/public/ort/
 
 # editors and OS
 .vscode/

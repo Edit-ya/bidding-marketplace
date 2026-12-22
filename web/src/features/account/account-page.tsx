@@ -208,7 +208,7 @@ function BidsTab() {
                 {b.product.title}
               </Link>
               <p className="tabular mt-1 text-xs text-muted-foreground">
-                Your max <span className="font-semibold text-foreground">{formatINR(b.myMaxBid)}</span>
+                Your highest bid <span className="font-semibold text-foreground">{formatINR(b.myMaxBid)}</span>
                 {b.product.auction?.currentAmount != null && (
                   <>
                     {' '}

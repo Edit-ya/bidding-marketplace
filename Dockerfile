@@ -15,14 +15,11 @@ COPY api/package.json api/
 COPY web/package.json web/
 RUN npm ci --no-audit --no-fund
 
-# ---- build: web (tsc + vite -> web/dist), api (tsc -> api/dist), demo product images (-> api/public/images)
+# ---- build: web (tsc + vite -> web/dist), api (tsc -> api/dist); the demo images are committed in api/public/images
 FROM deps AS build
 COPY api api
 COPY web web
-RUN npm run build -w web \
- && npm run build -w api \
- && if [ -f api/scripts/generate-images.mjs ]; then node api/scripts/generate-images.mjs; fi \
- && mkdir -p api/public/images
+RUN npm run build -w web && npm run build -w api
 
 # ---- runtime: the API's production dependencies, compiled code, migrations, images and the web build
 FROM ${NODE_IMAGE} AS runtime

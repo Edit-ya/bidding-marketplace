@@ -19,23 +19,7 @@ import type { ListingType, ProductDetail, ProductInput, ProductSummary } from '@
 import { cn } from '@/lib/utils';
 import { useAdminImages, useSaveProduct } from './admin-queries';
 
-type FieldKey =
-  | 'title'
-  | 'description'
-  | 'categoryId'
-  | 'tags'
-  | 'images'
-  | 'price'
-  | 'stock'
-  | 'startingPrice'
-  | 'reservePrice'
-  | 'minIncrement'
-  | 'buyNowPrice'
-  | 'startAt'
-  | 'endAt'
-  | 'specs';
-
-const FIELD_KEYS: FieldKey[] = [
+const FIELD_KEYS = [
   'title',
   'description',
   'categoryId',
@@ -50,7 +34,8 @@ const FIELD_KEYS: FieldKey[] = [
   'startAt',
   'endAt',
   'specs',
-];
+] as const;
+type FieldKey = (typeof FIELD_KEYS)[number];
 
 interface SpecRow {
   id: number;
@@ -176,7 +161,7 @@ function validate(f: FormState): Errors {
 }
 
 /**
- * 	imes = the exact ISO start/end to send when the admin didn't touch those fields. datetime-local has no
+ * `times` = the exact ISO start/end to send when the admin didn't touch those fields. datetime-local has no
  * seconds, and the server treats any change of 1 s or more as new auction terms (refused once bids exist).
  */
 function toInput(f: FormState, times: { startAt?: string; endAt?: string } = {}): ProductInput {

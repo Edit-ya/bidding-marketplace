@@ -1,4 +1,3 @@
-import { useEffect, useRef } from 'react';
 import { CalendarClockIcon, ClockIcon } from 'lucide-react';
 import { useServerNow } from '@/lib/clock';
 import { formatCountdown } from '@/lib/format';
@@ -16,9 +15,6 @@ interface CountdownProps {
   urgency?: boolean;
   /** Drawn over a product image: use opaque tones, and hide the prefix on phones to save space. */
   onImage?: boolean;
-  /** Called once when the countdown reaches zero (e.g. to refetch the product). */
-  onExpire?: () => void;
-  endedLabel?: string;
   className?: string;
   size?: 'sm' | 'lg';
 }
@@ -33,25 +29,12 @@ export function Countdown({
   neutral = 'zinc',
   urgency = true,
   onImage = false,
-  onExpire,
-  endedLabel = 'Ended',
   className,
   size = 'sm',
 }: CountdownProps) {
   const now = useServerNow();
   const ms = new Date(to).getTime() - now;
   const done = ms <= 0;
-
-  const fired = useRef(false);
-  const onExpireRef = useRef(onExpire);
-  onExpireRef.current = onExpire;
-  useEffect(() => {
-    if (done && !fired.current) {
-      fired.current = true;
-      onExpireRef.current?.();
-    }
-    if (!done) fired.current = false;
-  }, [done]);
 
   const level: 'neutral' | 'amber' | 'red' | 'done' = done
     ? 'done'
@@ -72,7 +55,7 @@ export function Countdown({
     <Badge
       tone={tone}
       role="timer"
-      aria-label={done ? endedLabel : `${prefix ?? 'Ends in'} ${time}`}
+      aria-label={done ? 'Ended' : `${prefix ?? 'Ends in'} ${time}`}
       className={cn(
         'tabular font-semibold',
         size === 'lg' && 'px-3 py-1 text-sm [&>svg]:size-4',
@@ -82,7 +65,7 @@ export function Countdown({
     >
       <Icon aria-hidden />
       {done ? (
-        endedLabel
+        'Ended'
       ) : (
         <span>
           {prefix && <span className={cn(onImage && 'hidden sm:inline')}>{prefix} </span>}

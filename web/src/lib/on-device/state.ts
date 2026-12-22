@@ -49,10 +49,6 @@ export function useOnDeviceState(): OnDeviceState {
   );
 }
 
-export function getOnDeviceState(): OnDeviceState {
-  return state;
-}
-
 /** Loads the 23 MB embedding model (once); safe to call repeatedly. */
 export function startEmbedder(): Promise<unknown> {
   if (state.embedder === 'idle' || state.embedder === 'error') set({ embedder: 'loading' });

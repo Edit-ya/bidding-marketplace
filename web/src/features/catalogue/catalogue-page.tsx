@@ -143,7 +143,6 @@ export function CataloguePage() {
             // On-device without the language model, nothing was "understood": the query is only embedded.
             data={deviceActive && device.data && !device.data.usedLlm ? { ...smartData, filters: {} } : smartData}
             onRemove={removeSmartChip}
-            onSuggestion={(q) => replaceState({ ...DEFAULT_STATE, q, mode: state.mode })}
           />
         )}
         {!smartActive && <ActiveFilterChips state={state} onChange={update} onClear={clearAll} />}
@@ -190,7 +189,6 @@ export function CataloguePage() {
             }
           >
             Try fewer words, a different category, or a wider price range.
-            {smartActive && smartData?.suggestions?.length ? ' Or pick one of the suggestions above.' : ''}
           </EmptyState>
         ) : (
           <>

@@ -1,6 +1,8 @@
+import type { z } from 'zod';
 import type { AuthUser } from '../middleware/auth.js';
 import { notFound } from '../middleware/errors.js';
 import { pool, type Db } from '../db/pool.js';
+import type { productQuerySchema } from '../schemas/index.js';
 
 // ---- shapes sent to the browser (see docs/API.md) ----
 
@@ -146,17 +148,7 @@ export function toDetail(r: ProductRow, viewer?: AuthUser): ProductDetail {
 
 // ---- queries ----
 
-export interface ProductQuery {
-  q?: string;
-  category?: string;
-  type?: 'all' | 'fixed' | 'auction';
-  sort?: 'relevance' | 'newest' | 'price_asc' | 'price_desc' | 'ending_soon';
-  minPrice?: number;
-  maxPrice?: number;
-  ids?: number[];
-  page?: number;
-  pageSize?: number;
-}
+export type ProductQuery = z.infer<typeof productQuerySchema>;
 
 /** Builds the WHERE clause shared by the catalogue and the AI search fallback. */
 export function productFilters(query: ProductQuery, params: unknown[]): string[] {

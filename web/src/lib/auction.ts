@@ -15,10 +15,6 @@ export function auctionPhase(a: AuctionInfo, now: number): AuctionPhase {
   return 'live';
 }
 
-export function isClosedPhase(p: AuctionPhase) {
-  return p === 'ended' || p === 'sold' || p === 'unsold' || p === 'bought_now';
-}
-
 /** The price a listing is effectively at: fixed price, or current bid / starting price. */
 export function effectivePrice(p: ProductSummary): number {
   if (p.listingType === 'fixed') return p.price ?? 0;

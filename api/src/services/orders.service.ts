@@ -1,6 +1,8 @@
 import type pg from 'pg';
+import type { z } from 'zod';
 import { pool, type Db } from '../db/pool.js';
 import { badRequest, conflict, notFound } from '../middleware/errors.js';
+import type { paySchema } from '../schemas/index.js';
 
 export interface NewOrderItem {
   productId: number;
@@ -78,12 +80,7 @@ export async function listOrders(userId: number) {
   return rows.map(toOrder);
 }
 
-export interface CardInput {
-  name: string;
-  cardNumber: string;
-  expiry: string;
-  cvc: string;
-}
+export type CardInput = z.infer<typeof paySchema>;
 
 /** Mock payment: validates the card's shape, waits about a second, marks the order paid. */
 export async function payOrder(id: number, userId: number, card: CardInput, delayMs = 1000) {

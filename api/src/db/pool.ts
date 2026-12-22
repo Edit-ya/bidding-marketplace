@@ -24,7 +24,6 @@ export async function tx<T>(fn: (client: pg.PoolClient) => Promise<T>): Promise<
 /** Postgres error codes we react to. */
 export const PG = {
   uniqueViolation: '23505',
-  checkViolation: '23514',
   numericOutOfRange: '22003',
 } as const;
 
