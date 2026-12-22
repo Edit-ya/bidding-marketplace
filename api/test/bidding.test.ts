@@ -207,6 +207,23 @@ describe('anti-sniping', () => {
     expect((await placeBid(agents[0], id, 1000)).status).toBe(201);
     expect((await auctionRow(id)).end_at.getTime() - before.getTime()).toBe(120_000);
   });
+
+  it('the highest bidder cannot outbid themselves, except to reach an unmet reserve', async () => {
+    const id = await createAuction({ startingPrice: 1000, minIncrement: 100, reservePrice: 1100, endsInSec: 3600 });
+    expect((await placeBid(agents[0], id, 1000)).status).toBe(201);
+    // leading, reserve (1,100) not met: a higher bid of their own may reach it
+    expect((await placeBid(agents[0], id, 1100)).status).toBe(201);
+
+    // leading with the reserve met: another bid would only raise their own price
+    const again = await placeBid(agents[0], id, 1200);
+    expect(again.status).toBe(409);
+    expect(again.body).toMatchObject({ code: 'ALREADY_LEADING' });
+    expect(await bidRows(id)).toHaveLength(2);
+
+    // once someone else leads, they can bid again
+    expect((await placeBid(agents[1], id, 1200)).status).toBe(201);
+    expect((await placeBid(agents[0], id, 1300)).status).toBe(201);
+  });
 });
 
 describe('closing auctions', () => {

@@ -94,7 +94,7 @@ interface SmartFilters { keywords?: string; category?: string /* slug */; minPri
 | Method | Path | Body | Returns |
 |---|---|---|---|
 | GET | `/products/:id/bids` | – | `Bid[]`, newest first |
-| POST | `/products/:id/bids` | `{ amount }` | 201 `{ bid: Bid, auction: AuctionInfo }`. Errors: 400 `BID_TOO_LOW` with `nextMinimum`; 400 `BAD_AMOUNT` (not a positive whole number, or too large); 400 `VALIDATION` (malformed body); 409 `AUCTION_CLOSED` or `AUCTION_NOT_STARTED`; 409 `DUPLICATE_BID` (someone bid that exact amount at the same moment); 403 `OWN_ITEM`; 404 when the product isn't an auction; 401 when logged out |
+| POST | `/products/:id/bids` | `{ amount }` | 201 `{ bid: Bid, auction: AuctionInfo }`. Errors: 400 `BID_TOO_LOW` with `nextMinimum`; 400 `BAD_AMOUNT` (not a positive whole number, or too large); 400 `VALIDATION` (malformed body); 409 `AUCTION_CLOSED` or `AUCTION_NOT_STARTED`; 409 `DUPLICATE_BID` (someone bid that exact amount at the same moment); 409 `ALREADY_LEADING` (you are the highest bidder and the reserve is met: set a maximum instead); 403 `OWN_ITEM`; 404 when the product isn't an auction; 401 when logged out |
 | GET | `/products/:id/max-bid` | – | `{ maxBid: number \| null }`: your maximum for proxy bidding |
 | PUT | `/products/:id/max-bid` | `{ maxAmount }` | `{ maxBid, auction: AuctionInfo, placed: Bid[] }`, where `placed` is the bids the system made at once. The system bids the minimum for you whenever you are outbid, up to `maxAmount`. Errors as for a bid; also 400 `BID_TOO_LOW` if you lead and `maxAmount` isn't above your bid |
 | DELETE | `/products/:id/max-bid` | – | `{ maxBid: null }`. Bids already placed stay |

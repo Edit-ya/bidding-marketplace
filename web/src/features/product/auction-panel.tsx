@@ -136,6 +136,23 @@ function BidForm({ product, a, phase }: { product: ProductDetail; a: AuctionInfo
     );
   }
 
+  // Outbidding yourself would only raise your own price, so the server refuses it (unless the reserve
+  // isn't met yet). A maximum is how to bid more, and only if someone outbids you.
+  if (a.leaderIsYou && a.reserveMet) {
+    return (
+      <p
+        id="bid-form"
+        className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-200"
+      >
+        <TrophyIcon className="mt-0.5 size-4 shrink-0" />
+        <span>
+          You're the highest bidder, so there's nothing to bid for now. To go higher only if someone outbids you, set a
+          maximum below.
+        </span>
+      </p>
+    );
+  }
+
   const disabled = phase !== 'live';
   const value = Number(amount);
   const quick = [1, 2, 5].map((k) => ({ k, value: quickBidAmount(a, k) }));
@@ -176,6 +193,9 @@ function BidForm({ product, a, phase }: { product: ProductDetail; a: AuctionInfo
 
   return (
     <form id="bid-form" onSubmit={submit} className="scroll-mt-24 space-y-3" noValidate>
+      {a.leaderIsYou && (
+        <p className="text-sm text-muted-foreground">You lead, but the reserve isn't met yet: a higher bid of your own can reach it.</p>
+      )}
       <div className="flex items-baseline justify-between text-sm">
         <label htmlFor="bid-amount" className="font-medium">
           Your bid

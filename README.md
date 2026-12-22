@@ -137,7 +137,7 @@ Money is whole rupees in `int` columns, never floats. Each table and what the da
 `POST /api/products/:id/bids` runs as **one transaction**:
 
 1. **Lock the auction row:** `SELECT … FOR UPDATE`. Every bid, Buy-Now and close for that auction now takes turns.
-2. **Read it with the database clock** (`clock_timestamp()`). Reject if the status isn't `open` **or the end time has passed, even if the closer hasn't run yet**. Also reject if it hasn't started, or if the bidder is the seller.
+2. **Read it with the database clock** (`clock_timestamp()`). Reject if the status isn't `open` **or the end time has passed, even if the closer hasn't run yet**. Also reject if it hasn't started, if the bidder is the seller, or if the bidder already leads and the reserve is met: outbidding yourself would only raise your own price, so the page offers a maximum instead. While the reserve isn't met, the leader may bid again to reach it.
 3. **Minimum:** the starting price for the first bid, otherwise the current bid plus the increment. A lower bid gets `400 "Bid must be at least ₹12,500"` and the minimum.
 4. Insert the bid, plus any [automatic answers](#proxy-bidding-a-maximum-that-bids-for-you) from other buyers' maximums, and update the current amount, leader and bid count.
 5. **Anti-sniping:** a bid with less than 2 minutes left moves `end_at` 2 minutes later (once per request, however many automatic bids it set off).

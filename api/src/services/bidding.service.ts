@@ -159,6 +159,12 @@ export async function placeBid(productId: number, user: AuthUser, amount: number
       const a = await lockAuction(c, productId);
       assertOpen(a);
       if (a.seller_id === user.id) throw forbidden('OWN_ITEM', "You can't bid on your own listing");
+      // Outbidding yourself only raises your own price. Allowed while the reserve isn't met (a higher
+      // bid can reach it); otherwise a maximum is the way to bid more, only if someone outbids you.
+      const reserveMet = a.reserve_price == null || (a.current_amount != null && a.current_amount >= a.reserve_price);
+      if (a.current_bidder_id === user.id && reserveMet) {
+        throw conflict('ALREADY_LEADING', "You're already the highest bidder. To bid more only if someone outbids you, set a maximum");
+      }
 
       const minimum = nextMinimum(a);
       if (amount < minimum) {

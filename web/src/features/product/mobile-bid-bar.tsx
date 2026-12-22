@@ -43,7 +43,8 @@ export function MobileBidBar({ product }: { product: ProductDetail }) {
         ) : (
           <Countdown to={a.startAt} prefix="Starts in" urgency={false} neutral="blue" />
         )}
-        {!product.seller.isYou && (
+        {/* no Bid button for the seller, or for the leader (who can't outbid themselves once the reserve is met) */}
+        {!product.seller.isYou && !(a.leaderIsYou && a.reserveMet) && (
           <Button onClick={goToForm} disabled={phase !== 'live'} className="h-10 px-5">
             <GavelIcon /> Bid
           </Button>
