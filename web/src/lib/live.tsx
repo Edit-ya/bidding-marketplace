@@ -196,10 +196,12 @@ export function LiveUpdates() {
       });
       es.onerror = () => {
         setLiveStatus('reconnecting');
+        // Either way, refetch what's on screen once we're back: the replay brings the toasts, but it
+        // has a limit, and the server also ends streams on purpose after its own database reconnect.
+        hadGap = true;
         // CONNECTING = the browser retries by itself (with Last-Event-ID, so the server replays).
         // CLOSED = it gave up (e.g. a 502 from the proxy while the API restarts): retry with backoff.
         if (es && es.readyState === EventSource.CLOSED) {
-          hadGap = true;
           es.close();
           attempts += 1;
           retryTimer = setTimeout(connect, Math.min(30_000, 1000 * 2 ** Math.min(attempts, 5)));

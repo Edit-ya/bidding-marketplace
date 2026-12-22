@@ -70,8 +70,15 @@ interface Client {
   userId?: number;
   /** while missed events are being replayed, live ones wait here so none slip through the gap */
   pending?: EventRow[];
-  lastSentId: bigint;
 }
+
+/**
+ * Event ids are taken at insert but delivered at commit, so two transactions (say, bids on two
+ * different auctions) can commit out of id order. A reconnecting browser therefore gets a little more
+ * than "after its last id"; repeats are harmless, because the browser applies events idempotently.
+ */
+const REPLAY_MARGIN = 50;
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms).unref());
 
 /** Fans committed events out to every open SSE connection. One per API process. */
 class LiveHub {
@@ -87,20 +94,42 @@ class LiveHub {
     this.pingTimer = setInterval(() => this.writeAll(': ping\n\n'), 15_000);
   }
 
+  /** One LISTEN connection; retried with backoff until it is up (or the hub stops). */
   private async connectListener(): Promise<void> {
-    const client = new pg.Client({ connectionString: config.databaseUrl });
-    client.on('notification', (msg) => {
-      // keep delivery in commit order even though each fetch is async
-      this.queue = this.queue.then(() => this.deliver(msg.payload)).catch((e) => console.error('live: deliver', e));
+    for (let attempt = 0; !this.stopped; attempt++) {
+      const client = new pg.Client({ connectionString: config.databaseUrl });
+      client.on('notification', (msg) => {
+        // keep delivery in commit order even though each fetch is async
+        this.queue = this.queue.then(() => this.deliver(msg.payload)).catch((e) => console.error('live: deliver', e));
+      });
+      client.on('error', (err) => this.listenerLost(client, err));
+      client.on('end', () => this.listenerLost(client, new Error('connection closed')));
+      try {
+        await client.connect();
+        await client.query('listen marketplace_events');
+        this.listener = client;
+        return;
+      } catch (err) {
+        console.error(`live: listener connect failed (${(err as Error).message}), retrying`);
+        client.end().catch(() => {});
+        await sleep(Math.min(30_000, 1000 * 2 ** attempt));
+      }
+    }
+  }
+
+  /**
+   * The LISTEN connection dropped (e.g. Postgres restarted). Notifications sent meanwhile are lost, so
+   * once it is back, every stream is ended: the browsers reconnect with Last-Event-ID and get the gap replayed.
+   */
+  private listenerLost(client: pg.Client, err: Error): void {
+    if (this.listener !== client) return; // reported already (pg can send 'error' and 'end'), or never connected
+    console.error('live: listener lost', err.message);
+    this.listener = undefined;
+    client.end().catch(() => {});
+    if (this.stopped) return;
+    void this.connectListener().then(() => {
+      for (const c of this.clients) c.res.end();
     });
-    client.on('error', (err) => {
-      console.error('live: listener lost', err.message);
-      this.listener = undefined;
-      if (!this.stopped) setTimeout(() => this.connectListener().catch(() => {}), 1000);
-    });
-    await client.connect();
-    await client.query('listen marketplace_events');
-    this.listener = client;
   }
 
   private async deliver(id?: string): Promise<void> {
@@ -114,9 +143,6 @@ class LiveHub {
   }
 
   private send(c: Client, row: EventRow): void {
-    const id = BigInt(row.id);
-    if (id <= c.lastSentId) return; // already sent during a replay
-    c.lastSentId = id;
     const data = forViewer(row.type, row.payload, c.userId);
     c.res.write(`id: ${row.id}\nevent: ${row.type}\ndata: ${JSON.stringify(data)}\n\n`);
   }
@@ -134,23 +160,27 @@ class LiveHub {
       'X-Accel-Buffering': 'no',
     });
     res.write(`retry: 2000\nevent: hello\ndata: ${JSON.stringify({ serverNow: Date.now() })}\n\n`);
-    const replayFrom = lastEventId && /^\d+$/.test(lastEventId) ? lastEventId : undefined;
+    const replayFrom = lastEventId && /^\d{1,15}$/.test(lastEventId) ? lastEventId : undefined; // fits a bigint
     // Join the live list first (buffering), then replay, then flush: an event that commits while
     // the replay query runs is either in the replay or in the buffer, and never sent twice.
-    const client: Client = { res, userId, pending: replayFrom ? [] : undefined, lastSentId: 0n };
+    const client: Client = { res, userId, pending: replayFrom ? [] : undefined };
     this.clients.add(client);
     res.on('close', () => this.clients.delete(client));
     if (replayFrom) {
+      const replayed = new Set<string>();
       try {
         const { rows } = await pool.query<EventRow>(
-          'select id, type, payload from events where id > $1 order by id limit 500',
-          [replayFrom],
+          'select id, type, payload from events where id > $1::bigint - $2 order by id limit 500',
+          [replayFrom, REPLAY_MARGIN],
         );
-        for (const row of rows) this.send(client, row);
+        for (const row of rows) {
+          replayed.add(String(row.id));
+          this.send(client, row);
+        }
       } finally {
         const buffered = client.pending ?? [];
         client.pending = undefined;
-        for (const row of buffered) this.send(client, row);
+        for (const row of buffered) if (!replayed.has(String(row.id))) this.send(client, row);
       }
     }
   }
@@ -160,7 +190,9 @@ class LiveHub {
     if (this.pingTimer) clearInterval(this.pingTimer);
     for (const c of this.clients) c.res.end();
     this.clients.clear();
-    await this.listener?.end().catch(() => {});
+    const listener = this.listener;
+    this.listener = undefined; // so its 'end' isn't taken for a lost connection
+    await listener?.end().catch(() => {});
   }
 }
 

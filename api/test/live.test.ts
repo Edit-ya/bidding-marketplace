@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { pool } from '../src/db/pool.js';
 import { closeDueAuctions } from '../src/services/bidding.service.js';
-import { liveHub } from '../src/services/events.service.js';
+import { emit, liveHub } from '../src/services/events.service.js';
 import {
   type Agent,
   agentFor,
@@ -106,12 +106,14 @@ describe('live bid events (SSE)', () => {
     const live = await streamB.waitFor(bidOn(id, 1200), 2000); // committed and broadcast
     expect(live.data).toMatchObject({ bidder: 'V***o', isYou: false, previousLeaderWasYou: true });
 
-    // A reconnects with the last id it saw: the missed bid is replayed, the one it had is not
+    // A reconnects with the last id it saw: the missed bid is replayed, once. The one it had may come
+    // again (the replay starts a little early, for out-of-order commits); the browser ignores repeats.
     const resumed = await connect({ cookie: cookieA, lastEventId: seenByA.id });
     const missed = await resumed.waitFor(bidOn(id, 1200), 2000);
     expect(missed.id).toBe(live.id);
     expect(missed.data).toMatchObject({ amount: 1200, bidCount: 2, bidder: 'V***o', isYou: false, previousLeaderWasYou: false });
-    expect(resumed.events.filter(bidOn(id, 1000))).toHaveLength(0);
+    await sleep(300);
+    expect(resumed.events.filter(bidOn(id, 1200))).toHaveLength(1);
   });
 
   it('pushes a closed event with winnerIsYou only for the winner', async () => {
@@ -167,5 +169,60 @@ describe('live bid events (SSE)', () => {
     await stream.waitFor(bidOn(id, 1000), 2000);
     expect(stream.events.filter(bidOn(id))).toHaveLength(1);
     expect(await eventCount(id)).toBe(before + 1);
+  });
+
+  it('delivers an event that commits after a later one (ids are taken at insert, sent at commit)', async () => {
+    const early = await createAuction({ startingPrice: 1000, minIncrement: 100, endsInSec: 3600 });
+    const late = await createAuction({ startingPrice: 1000, minIncrement: 100, endsInSec: 3600 });
+    const productEvent = (id: number) => (e: SseEvent) => e.event === 'product' && e.data.productId === id;
+    const stream = await connect();
+    const a = await pool.connect();
+    const b = await pool.connect();
+    try {
+      await a.query('begin');
+      await emit(a, 'product', { productId: early }); // takes the lower id
+      await b.query('begin');
+      await emit(b, 'product', { productId: late });
+      await b.query('commit'); // the higher id goes out first
+      const second = await stream.waitFor(productEvent(late), 2000);
+      await a.query('commit');
+      await stream.waitFor(productEvent(early), 2000); // used to be dropped: "id below the last one sent"
+
+      // a browser that reconnects from the higher id still gets the lower one
+      const again = await connect({ lastEventId: second.id });
+      await again.waitFor(productEvent(early), 2000);
+    } finally {
+      a.release();
+      b.release();
+    }
+  });
+
+  it('reconnects its database listener after it drops; browsers that reconnect get what they missed', async () => {
+    const id = await createAuction({ startingPrice: 1000, minIncrement: 100, endsInSec: 3600 });
+    const listeners = async () =>
+      (
+        await pool.query<{ n: number }>(
+          `select count(*)::int as n from pg_stat_activity
+            where datname = current_database() and query = 'listen marketplace_events'`,
+        )
+      ).rows[0].n;
+    expect(await listeners()).toBe(1);
+    const { rows } = await pool.query<{ last: string }>('select coalesce(max(id), 0)::text as last from events');
+
+    await pool.query(`select pg_terminate_backend(pid) from pg_stat_activity
+                       where datname = current_database() and query = 'listen marketplace_events'`);
+    await emit(pool, 'product', { productId: id }); // may land while the hub is reconnecting
+
+    // back with exactly one listener (pg reports a loss as both 'error' and 'end'; it used to reconnect twice)
+    await vi.waitFor(async () => expect(await listeners()).toBe(1), { timeout: 8000, interval: 200 });
+    await sleep(500);
+    expect(await listeners()).toBe(1);
+
+    const again = await connect({ lastEventId: rows[0].last });
+    await again.waitFor((e) => e.event === 'product' && e.data.productId === id, 3000); // replayed
+    await emit(pool, 'product', { productId: id }); // and live delivery works again
+    await vi.waitFor(() => expect(again.events.filter((e) => e.event === 'product' && e.data.productId === id)).toHaveLength(2), {
+      timeout: 3000,
+    });
   });
 });
