@@ -52,15 +52,16 @@ const rawFiltersSchema = z.object({
   maxPrice: z.number().int().nonnegative().nullable(),
 });
 
+// The examples are deliberately not benchmark queries (api/src/scripts/benchmark.ts), so the benchmark measures the model.
 export function systemPrompt(categories: { slug: string; hint: string }[]): string {
   return `You convert a shopper's search into JSON filters for a marketplace.
 Categories: ${categories.map((c) => `${c.slug} (${c.hint})`).join(', ')}.
 Rules: keywords = the item and its attributes (colour, material, style), without price words. Use category "any" if unsure. Prices are rupees: 50k = 50000, 1.5 lakh = 150000. "auction"/"bid" -> listingType auction; "buy now"/"fixed price" -> fixed; otherwise any.
 Examples:
-"red leather sofa under 50k" -> {"keywords":"red leather sofa","category":"furniture","listingType":"any","minPrice":null,"maxPrice":50000}
-"vintage camera auctions between 5000 and 20000" -> {"keywords":"vintage film camera","category":"electronics","listingType":"auction","minPrice":5000,"maxPrice":20000}
-"cricket bat below 8000" -> {"keywords":"cricket bat","category":"sports","listingType":"any","minPrice":null,"maxPrice":8000}
-"gift for a coffee lover" -> {"keywords":"coffee gift","category":"any","listingType":"any","minPrice":null,"maxPrice":null}`;
+"blue velvet armchair under 30k" -> {"keywords":"blue velvet armchair","category":"furniture","listingType":"any","minPrice":null,"maxPrice":30000}
+"used camera lens auctions between 5000 and 20000" -> {"keywords":"camera lens","category":"electronics","listingType":"auction","minPrice":5000,"maxPrice":20000}
+"tennis racket below 8000" -> {"keywords":"tennis racket","category":"sports","listingType":"any","minPrice":null,"maxPrice":8000}
+"present for someone who loves baking" -> {"keywords":"baking gift","category":"any","listingType":"any","minPrice":null,"maxPrice":null}`;
 }
 
 // Short descriptions so the model knows what each category holds. Unknown categories just use their name.
@@ -69,7 +70,7 @@ const CATEGORY_HINTS: Record<string, string> = {
   furniture: 'sofas, chairs, tables, lamps, home decor',
   fashion: 'clothes, shoes, bags, watches, jewellery',
   books: 'novels, textbooks, comics, box sets',
-  sports: 'bikes, cricket, running, fitness, outdoor gear',
+  sports: 'bikes, cricket, fitness, outdoor gear',
   collectibles: 'coins, stamps, vinyl records, memorabilia, antiques, pens',
 };
 
@@ -110,6 +111,13 @@ export async function parseQuery(query: string, opts: { timeoutMs?: number } = {
   if (listingType) filters.listingType = listingType;
   let minPrice = checkPrice(raw.minPrice, query, raw.maxPrice == null);
   let maxPrice = checkPrice(raw.maxPrice, query, raw.minPrice == null);
+  // One amount in the query is one bound, and the query's words say which: the 1.5B model answered
+  // "red leather sofa under 50k" with minPrice and maxPrice both 50000.
+  const amounts = priceMentions(query).filter((n) => n <= MAX_INT);
+  if (amounts.length === 1 && (minPrice != null || maxPrice != null)) {
+    const side = priceSide(query) ?? (maxPrice != null ? 'max' : 'min');
+    [minPrice, maxPrice] = side === 'max' ? [null, amounts[0]] : [amounts[0], null];
+  }
   if (minPrice != null && maxPrice != null && minPrice > maxPrice) [minPrice, maxPrice] = [maxPrice, minPrice];
   if (minPrice) filters.minPrice = minPrice;
   if (maxPrice) filters.maxPrice = maxPrice;
@@ -121,6 +129,14 @@ export function listingTypeMentioned(query: string): 'fixed' | 'auction' | null 
   const q = query.toLowerCase();
   if (/\b(auctions?|bid|bids|bidding)\b/.test(q)) return 'auction';
   if (/\b(buy[- ]?(it[- ]?)?now|fixed[- ]price)\b/.test(q)) return 'fixed';
+  return null;
+}
+
+/** "under 50k" -> max, "over 5000" -> min, otherwise null. */
+export function priceSide(query: string): 'min' | 'max' | null {
+  const q = query.toLowerCase();
+  if (/\b(under|below|less than|cheaper than|up ?to|within|max|maximum|at most|budget)\b/.test(q)) return 'max';
+  if (/\b(over|above|more than|at least|min|minimum|from|starting)\b/.test(q)) return 'min';
   return null;
 }
 

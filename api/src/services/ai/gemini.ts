@@ -23,7 +23,7 @@ export class GeminiChat implements ChatProvider {
           temperature: 0,
           responseMimeType: 'application/json',
           responseJsonSchema: req.jsonSchema,
-          thinkingConfig: { thinkingBudget: 0 },
+          // no thinkingConfig: Flash-Lite doesn't think by default, and Gemini 3.x rejects thinkingBudget (HTTP 400)
         },
       }),
     });

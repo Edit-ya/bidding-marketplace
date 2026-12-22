@@ -74,6 +74,12 @@ function listingTypeMentioned(query: string): 'fixed' | 'auction' | null {
   if (/\b(buy[- ]?(it[- ]?)?now|fixed[- ]price)\b/.test(q)) return 'fixed';
   return null;
 }
+function priceSide(query: string): 'min' | 'max' | null {
+  const q = query.toLowerCase();
+  if (/\b(under|below|less than|cheaper than|up ?to|within|max|maximum|at most|budget)\b/.test(q)) return 'max';
+  if (/\b(over|above|more than|at least|min|minimum|from|starting)\b/.test(q)) return 'min';
+  return null;
+}
 function checkPrice(value: unknown, query: string, only: boolean): number | undefined {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return undefined;
   const mentioned = priceMentions(query);
@@ -90,6 +96,12 @@ function toFilters(raw: Record<string, unknown>, query: string, categories: Set<
   if (listingType) f.listingType = listingType;
   let min = checkPrice(raw.minPrice, query, raw.maxPrice == null);
   let max = checkPrice(raw.maxPrice, query, raw.minPrice == null);
+  // Same rule as the server: one amount in the query is one bound, and its words say which.
+  const amounts = priceMentions(query);
+  if (amounts.length === 1 && (min != null || max != null)) {
+    const side = priceSide(query) ?? (max != null ? 'max' : 'min');
+    [min, max] = side === 'max' ? [undefined, amounts[0]] : [amounts[0], undefined];
+  }
   if (min != null && max != null && min > max) [min, max] = [max, min];
   if (min != null) f.minPrice = min;
   if (max != null) f.maxPrice = max;

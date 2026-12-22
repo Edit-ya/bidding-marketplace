@@ -1,5 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { config } from '../src/config.js';
+import { wholeSentences } from '../src/services/ai/guidance.service.js';
 import { setProviders } from '../src/services/ai/index.js';
 import { parseQuery } from '../src/services/ai/search.service.js';
 import type { ChatProvider, EmbeddingProvider } from '../src/services/ai/provider.js';
@@ -144,6 +145,16 @@ describe('smart search', () => {
     expect(await parseQuery('a comfortable sofa')).toEqual({ keywords: 'sofa' });
   });
 
+  it('turns one amount into one bound, on the side the words say', async () => {
+    // what the 1.5B model really answered for "red leather sofa under 50k"
+    const chat = fakeChat(async () => ({ keywords: 'sofa', category: 'any', listingType: 'any', minPrice: 50000, maxPrice: 50000 }));
+    setProviders({ chat: chat.provider });
+    expect(await parseQuery('red leather sofa under 50k')).toEqual({ keywords: 'sofa', maxPrice: 50000 });
+    expect(await parseQuery('a sofa over 50,000')).toEqual({ keywords: 'sofa', minPrice: 50000 });
+    // two amounts: both bounds stay
+    expect(await parseQuery('a sofa between 50000 and 50k')).toEqual({ keywords: 'sofa', minPrice: 50000, maxPrice: 50000 });
+  });
+
   it('keeps the model filters with keyword matching when only the embeddings are down', async () => {
     const chat = fakeChat(async () => ({ keywords: 'sofa', category: 'any', listingType: 'any', minPrice: null, maxPrice: 1000 }));
     setProviders({ chat: chat.provider, embedder: offlineEmbedder });
@@ -199,6 +210,12 @@ describe('price guidance', () => {
     expect(user).toContain('Verdict: LOW');
     expect(user).not.toMatch(/middle price/); // no ratio for the model to parrot
     expect(user).toMatch(/"Velvet sofa", fixed price ₹4,500: the item costs 82% less/);
+  });
+
+  it('cuts an answer the length cap ended early at a comma or a whole word, never mid-number', () => {
+    const cut = 'At ₹46,500 it is in line with similar listings, with the walnut chair costing ₹29,0';
+    expect(wholeSentences(cut)).toBe('At ₹46,500 it is in line with similar listings…');
+    expect(wholeSentences('Cheaper than the ₹4,500 velvet sofa and the ₹2,0')).toBe('Cheaper than the ₹4,500 velvet sofa and the…');
   });
 
   it('is a 404 for a product that does not exist', async () => {

@@ -68,12 +68,14 @@ function relation(price: number, other: number): string {
   return `the item costs ${Math.round((price / other - 1) * 100)}% more`;
 }
 
-/** Ends at the last full sentence: the grammar's length cap can cut the text mid-word. */
+/** Ends at the last full sentence, else the last comma or whole word: the grammar's length cap can cut mid-number. */
 export function wholeSentences(text: string): string {
   const t = text.trim();
   if (/[.!?]$/.test(t)) return t;
   const end = Math.max(t.lastIndexOf('. '), t.lastIndexOf('! '), t.lastIndexOf('? '));
-  return end > 20 ? t.slice(0, end + 1) : `${t}…`;
+  if (end > 20) return t.slice(0, end + 1);
+  const comma = t.lastIndexOf(', ');
+  return `${comma > 40 ? t.slice(0, comma) : t.replace(/\s+\S*$/, '')}…`;
 }
 
 /**

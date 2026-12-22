@@ -34,7 +34,7 @@ export const config = {
     embeddingsModel: env.EMBEDDINGS_MODEL ?? 'Xenova/all-MiniLM-L6-v2',
     modelsDir: path.resolve(REPO_ROOT, env.MODELS_DIR ?? './models'),
     geminiApiKey: env.GEMINI_API_KEY ?? '',
-    geminiModel: env.GEMINI_MODEL ?? 'gemini-2.5-flash',
+    geminiModel: env.GEMINI_MODEL ?? 'gemini-3.5-flash-lite',
     geminiEmbedModel: env.GEMINI_EMBED_MODEL ?? 'gemini-embedding-001',
   },
 

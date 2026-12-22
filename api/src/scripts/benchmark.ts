@@ -181,8 +181,8 @@ ${rows
   .join('\n')}
 
 Latency is the whole \`/search/smart\` pipeline (model call + query embedding + pgvector ranking).
-All four filter columns score the model's raw answer, before the app's checks. The app then drops a category the embedding index disagrees with and a price that isn't written in the query, and takes the listing type from the query's words. That is why "top 3" can be right when a filter was wrong.
-The listing-type check was added after an earlier run, where the local model's "fixed" for "old coins to bid on" (one of these 20 queries) put the expected auction outside the top 3. So the local model's 20/20 in top 3 counts a fix written for a query in this set; the run before it had 19/20.
+All four filter columns score the model's raw answer, before the app's checks. The app then drops a category the embedding index disagrees with and a price that isn't written in the query, takes the listing type from the query's words, and turns a single amount into one bound on the side the words say ("under" = max). That is why "top 3" can be right when a filter was wrong.
+Two of those checks were written after a query in this set failed: the listing-type check after "old coins to bid on" came back "fixed" (top 3 was 19/20 before it), and the one-amount rule after "red leather sofa under 50k" came back with min and max both 50000. The prompt's worked examples are not benchmark queries.
 
 ${rows
   .map((r) => `## Misses: ${r.provider} (${r.model})\n\n${r.failures.length ? r.failures.map((x) => `- ${x}`).join('\n') : 'None.'}`)
