@@ -107,7 +107,11 @@ export function CataloguePage() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-5 px-3 py-4 sm:space-y-6 sm:px-6 sm:py-6">
-      <CategoryPills value={smartActive ? (smartData?.filters.category ?? '') : state.category} onChange={(category) => applyFilters({ category })} />
+      <CategoryPills
+        value={smartActive ? (smartData?.filters.category ?? '') : state.category}
+        onChange={(category) => applyFilters({ category })}
+        counts={!state.q && state.type === 'all' && !priceFilter}
+      />
 
       {deviceMode && <OnDevicePanel result={device.data} />}
 
