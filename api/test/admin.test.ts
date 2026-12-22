@@ -89,6 +89,18 @@ describe('admin', () => {
     expect(await productCount()).toBe(0);
   });
 
+  it('refuses an edit that moves an auction’s end into the past, and keeps the old terms', async () => {
+    const created = await adminAgent.post('/api/admin/products').send(auctionInput());
+    expect(created.status).toBe(201);
+    const id: number = created.body.id;
+    const res = await adminAgent
+      .put(`/api/admin/products/${id}`)
+      .send(auctionInput({ startAt: created.body.auction.startAt, endAt: minutes(-5) }));
+    expect(res.status).toBe(400);
+    expect(res.body.details).toHaveProperty(['auction.endAt']);
+    expect((await auctionRow(id)).end_at.getTime()).toBe(new Date(created.body.auction.endAt).getTime());
+  });
+
   it('locks an auction’s terms once it has bids (409 HAS_BIDS) but still allows editing its title', async () => {
     const created = await adminAgent.post('/api/admin/products').send(auctionInput());
     expect(created.status).toBe(201);

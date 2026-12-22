@@ -85,7 +85,7 @@ interface SmartFilters { keywords?: string; category?: string /* slug */; minPri
 | Method | Path | Returns |
 |---|---|---|
 | GET | `/categories` | `Category[]` |
-| GET | `/products?q=&category=<slug>&type=all\|fixed\|auction&sort=newest\|price_asc\|price_desc\|ending_soon&page=1&pageSize=24&ids=1,2,3` | `{ items: ProductSummary[], total, page, pageSize }`. Price sorts use the effective price (fixed price, or current bid / starting price). `ending_soon` lists open auctions first, soonest end first. `ids` returns exactly those products in that order (used by on-device search). |
+| GET | `/products?q=&category=<slug>&type=all\|fixed\|auction&minPrice=&maxPrice=&sort=relevance\|newest\|price_asc\|price_desc\|ending_soon&page=1&pageSize=24&ids=1,2,3` | `{ items: ProductSummary[], total, page, pageSize }`. `relevance` (the default when `q` is set) ranks by full-text match. `minPrice`/`maxPrice` filter on the effective price. Price sorts use the effective price (fixed price, or current bid / starting price). `ending_soon` lists open auctions first, soonest end first. `ids` returns exactly those products in that order (used by on-device search). |
 | GET | `/products/ending-soon` | `ProductSummary[]`, open auctions ending soonest, at most 10 |
 | GET | `/products/:id` | `ProductDetail` |
 
@@ -94,7 +94,7 @@ interface SmartFilters { keywords?: string; category?: string /* slug */; minPri
 | Method | Path | Body | Returns |
 |---|---|---|---|
 | GET | `/products/:id/bids` | – | `Bid[]`, newest first |
-| POST | `/products/:id/bids` | `{ amount }` | 201 `{ bid: Bid, auction: AuctionInfo }`. Errors: 400 `BID_TOO_LOW` with `nextMinimum`; 409 `AUCTION_CLOSED` or `AUCTION_NOT_STARTED`; 403 `OWN_ITEM`; 401 when logged out |
+| POST | `/products/:id/bids` | `{ amount }` | 201 `{ bid: Bid, auction: AuctionInfo }`. Errors: 400 `BID_TOO_LOW` with `nextMinimum`; 400 `BAD_AMOUNT` (not a positive whole number, or too large); 400 `VALIDATION` (malformed body); 409 `AUCTION_CLOSED` or `AUCTION_NOT_STARTED`; 409 `DUPLICATE_BID` (someone bid that exact amount at the same moment); 403 `OWN_ITEM`; 404 when the product isn't an auction; 401 when logged out |
 | GET | `/products/:id/max-bid` | – | `{ maxBid: number \| null }`: your maximum for proxy bidding |
 | PUT | `/products/:id/max-bid` | `{ maxAmount }` | `{ maxBid, auction: AuctionInfo, placed: Bid[] }`, where `placed` is the bids the system made at once. The system bids the minimum for you whenever you are outbid, up to `maxAmount`. Errors as for a bid; also 400 `BID_TOO_LOW` if you lead and `maxAmount` isn't above your bid |
 | DELETE | `/products/:id/max-bid` | – | `{ maxBid: null }`. Bids already placed stay |
@@ -145,19 +145,19 @@ interface ProductInput {
 | GET | `/admin/stats` | `{ liveAuctions, endingWithinHour, ordersToday, revenueToday }` |
 | GET | `/admin/products` | `ProductSummary[]` (auction info includes `reservePrice`) |
 | POST | `/admin/products` | `ProductDetail`. 400 `VALIDATION` with `details` (field → message) |
-| PUT | `/admin/products/:id` | `ProductDetail`. 409 `HAS_BIDS` when changing auction pricing after bids exist |
+| PUT | `/admin/products/:id` | `ProductDetail`. 409 `HAS_BIDS` when changing an auction's type, prices or times after bids exist; 409 `AUCTION_CLOSED` when changing them after it ended; 400 `VALIDATION` as for create |
 | GET | `/admin/images` | `string[]`: image URLs that can be picked for a listing |
 
-Server-side checks include: end after start, reserve ≥ starting price, Buy-Now > starting price, increment > 0.
+Server-side checks include: end after start, end in the future (for new or changed auction terms), reserve ≥ starting price, Buy-Now > starting price, increment > 0.
 
 ## AI
 
 | Method | Path | Returns |
 |---|---|---|
 | GET | `/ai/status` | `{ chat: { provider, model, ok }, embeddings: { provider, model, ok } }` |
-| POST | `/search/smart` | body `{ query }` → `{ items: ProductSummary[], filters: SmartFilters, mode: 'ai' \| 'fallback', notice?: string, suggestions?: string[] }` |
+| POST | `/search/smart` | body `{ query }` → `{ items: ProductSummary[], filters: SmartFilters, mode: 'ai' \| 'fallback', notice?: string }` |
 | GET | `/products/:id/similar` | `{ items: ProductSummary[], mode: 'ai' \| 'fallback' }` |
-| GET | `/products/:id/guidance` | `{ mode: 'ai', verdict: 'low' \| 'fair' \| 'high', reasoning, compared: ProductSummary[] }` or `{ mode: 'unavailable', notice }` |
+| GET | `/products/:id/guidance` | `{ mode: 'ai', verdict: 'low' \| 'fair' \| 'high', reasoning, compared: ProductSummary[] }` or `{ mode: 'unavailable', notice }`. `verdict` is computed from the price against the median of `compared` (the 3 closest listings); `reasoning` is the model's one-sentence explanation. 404 for an unknown product |
 | GET | `/embeddings/index` | `{ model, provider, dims, items: { id, category /* slug */, listingType, price /* effective */, vector: number[] }[] }`: every product's embedding plus the fields filters need, for on-device search in the browser |
 | GET | `/search/spec` | `{ system, jsonSchema, minSimilarity, relativeFloor }`: the exact prompt and JSON schema the server's model uses, so an on-device model (WebGPU) can do the same job |
 

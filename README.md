@@ -26,17 +26,22 @@ Open **http://localhost:3000**. The first start downloads the chat model (about 
 | `admin@demo.test` | `password123` | seller / admin |
 | `buyer1@demo.test` | `password123` | buyer |
 | `buyer2@demo.test` | `password123` | buyer |
+| `buyer3@demo.test` | `password123` | buyer (placed some of the seed's bids, so the history has a third name) |
 
-The seed contains 36 products in 6 categories, and **5 auctions ending 4 to 9 minutes after the first start**. They include one whose reserve won't be met, one with Buy-Now, and one with bidding already under way. To get fresh short auctions again (before a demo, say):
+The seed contains 36 products in 6 categories, and **5 auctions ending 4 to 9 minutes after the first start**. They include one whose reserve won't be met, one with Buy-Now, and one with bidding already under way.
+
+**Before trying live bidding, get fresh short auctions, then reload any open tabs:**
 
 ```bash
 docker compose exec app npm run reseed -w api
 ```
 
+To bid against yourself, use two separate browser sessions (two profiles, or a normal and a private window): the login is a cookie, so two windows of one profile are the same user.
+
 `APP_PORT=8080 docker compose up` changes the port. To use Gemini instead of the local model: `AI_PROVIDER=gemini GEMINI_API_KEY=… docker compose up`.
 These settings can also go in a `.env` file next to `docker-compose.yml`; none is required.
 
-In Docker a smart search may take up to 15 s (`AI_TIMEOUT_MS`) before it falls back to keywords, because the model shares the container VM's CPU. The app warms the model up as soon as it has loaded, so the first search isn't the slow one. On a slow machine, `AI_TIMEOUT_MS=20000 docker compose up` gives it longer.
+In Docker a smart search may take up to 15 s (`AI_TIMEOUT_MS`; price guidance gets twice that) before it falls back, because the model shares the container VM's CPU. The app warms the model up as soon as it has loaded, so the first search isn't the slow one. On a slow machine, `AI_TIMEOUT_MS=20000 docker compose up` gives it longer.
 `docker compose down -v` deletes the database and the downloaded models. Podman works the same way: `podman compose up --build`, which needs the `docker-compose` binary.
 
 ## Running without Docker
@@ -94,7 +99,8 @@ api/
   src/controllers/            HTTP in/out
   src/services/               bidding (+ max-bids.ts, the proxy ladder), cart/checkout, orders, products, events (SSE), admin, auth
   src/services/ai/            provider interface, llama-server + Gemini providers, search, similar, guidance
-  src/seed/                   demo data (relative auction times) + generated SVG images
+  src/seed/                   demo data (relative auction times)
+  scripts/generate-images.mjs draws the demo product SVGs into public/images (npm run images -w api; the output is committed)
   test/                       Vitest + Supertest, real Postgres
 web/src/                      React app (pages, features, ui components)
 docs/API.md                   API contract · docs/benchmark.md: local vs hosted measurements
@@ -124,7 +130,7 @@ Money is whole rupees in `int` columns, never floats. Each table and what the da
 | `max_bids` | proxy bidding: a buyer's maximum for an auction; `updated_at` breaks ties | one per buyer per auction (primary key) |
 | `cart_items` | quantity per buyer and product | `qty > 0`; one row per buyer and product |
 | `orders`, `order_items` | `pending_payment` → `paid`, total, idempotency key; each item keeps its unit price and where it came from | `UNIQUE (user_id, idempotency_key)`; at most one `buy_now`/`auction_win` item per product (partial unique index) |
-| `events` | the outbox: `bid` and `closed` events with their payload | a trigger calls `pg_notify` on insert |
+| `events` | the outbox: `bid`, `closed` and `product` (admin edit, stock change) events with their payload | a trigger calls `pg_notify` on insert |
 
 ## Bidding: why it can't go wrong under load
 
@@ -134,7 +140,7 @@ Money is whole rupees in `int` columns, never floats. Each table and what the da
 2. **Read it with the database clock** (`clock_timestamp()`). Reject if the status isn't `open` **or the end time has passed, even if the closer hasn't run yet**. Also reject if it hasn't started, or if the bidder is the seller.
 3. **Minimum:** the starting price for the first bid, otherwise the current bid plus the increment. A lower bid gets `400 "Bid must be at least ₹12,500"` and the minimum.
 4. Insert the bid, plus any [automatic answers](#proxy-bidding-a-maximum-that-bids-for-you) from other buyers' maximums, and update the current amount, leader and bid count.
-5. **Anti-sniping:** a bid with less than 2 minutes left moves `end_at` back by 2 minutes (once per request, however many automatic bids it set off).
+5. **Anti-sniping:** a bid with less than 2 minutes left moves `end_at` 2 minutes later (once per request, however many automatic bids it set off).
 6. Write a `bid` event per bid to the **events outbox** in the same transaction, then commit.
 
 **Two identical bids at the same moment:** the second waits for the lock. When it gets it, the first bid has already raised the minimum, so it is rejected. `UNIQUE (auction_id, amount)` is a second, independent guarantee. The test suite fires 10 identical bids in parallel and expects exactly one to be accepted.
@@ -185,9 +191,9 @@ A buyer can set a maximum instead of watching the auction (`PUT /api/products/:i
 | **Natural-language search** ✨ | "red leather sofa under 50k" → the LLM returns filters as JSON `{keywords, category, listingType, minPrice, maxPrice}` → results are ranked by meaning (pgvector cosine) inside those filters. The filters show as removable chips | Keyword search (any word), with a notice. Never invented results |
 | **Similar items** | Nearest neighbours by embedding on the product page | Other items in the same category |
 | **"Is this a fair price?"** | The verdict (low / fair / high) is worked out in code: the item's price against the median of its 3 closest real listings (same category first, then by embedding; fixed prices, final auction prices, live bids). The model only writes the one-sentence explanation, from comparisons already worked out for it. A 1.5B model got the arithmetic wrong ("₹7,200 is lower than ₹2,499"). The UI shows and links the 3 listings so the buyer can check. The sentence can still mix up which listing costs what | "Price guidance is unavailable right now" |
-| **On-device search** 📱 | Pick **On-device** in the search box. The tab loads the *same* 23 MB embedding model from this app (not a CDN), embeds the query with WebAssembly and ranks the product vectors locally. **Load Qwen2.5 0.5B** adds the filter step in the browser too: WebLLM on WebGPU, in a worker, with the server's own prompt and JSON schema (`GET /api/search/spec`). The weights (about 270 MB) come from Hugging Face on first use and stay in the browser cache. The panel shows the time of each step and "AI server calls: 0" | No WebGPU: meaning search only, without filters. The AI services aren't involved, so this mode keeps working with them stopped |
+| **On-device search** 📱 *(extra, beyond the brief)* | Pick **On-device** in the search box. The tab loads the *same* 23 MB embedding model from this app (not a CDN), embeds the query with WebAssembly and ranks the product vectors locally. **Load Qwen2.5 0.5B** adds the filter step in the browser too: WebLLM on WebGPU, in a worker, with the server's own prompt and JSON schema (`GET /api/search/spec`). The weights (about 270 MB) come from Hugging Face on first use and stay in the browser cache. The panel shows the time of each step and "AI server calls: 0" | No WebGPU: meaning search only, without filters. The AI services aren't involved, so this mode keeps working with them stopped |
 
-**On-device, measured** (laptop Intel Iris Xe iGPU, Edge):
+**On-device, measured** (laptop Intel Iris Xe iGPU, Edge; a one-off measurement with a headless-Edge script that isn't in this repo):
 - Meaning search: the query is embedded in 6–140 ms and ranked in under 2 ms. The 23 MB model loads in a few seconds on first use.
 - Qwen2.5 0.5B filter step:
   - First visit: about 80 s, mostly the download.
@@ -214,10 +220,10 @@ A buyer can set a maximum instead of watching the auction (`PUT /api/products/:i
 3. **zod validation** of the result. If it fails, one retry that includes the validation error, then the fallback.
 4. **Check the model against the data and the query.** Each filter must be backed by something real, otherwise it is dropped:
    - **Category:** kept only if the single closest product by embedding is in that category. Example: the model files "running shoes" under sports, but the shop lists them under fashion; without this check, the filter would hide the right item.
-   - **Price:** kept only if that amount is written in the query. "smartwatch under 20k" once came back with `minPrice: 50000`.
+   - **Price:** kept only if that amount is written in the query. "smartwatch under 20k" once came back with `minPrice: 50000`. When the query has exactly one amount and the model gave only one price field, a made-up number is replaced by the query's amount instead of dropped.
    - **Listing type:** decided by code from the query's words, not by the model. "auction"/"bid" means auction, "buy now"/"fixed price" means fixed, and nothing means any. That is the rule the prompt gives the model, but the 1.5B model answered "fixed" for "old coins to bid on" and "auction" for "retro toys for collectors".
    - Both the server and the on-device search apply these checks.
-5. **Timeouts:** every call gives up after `AI_TIMEOUT_MS` (8 s natively, 15 s in Docker), and the feature falls back. The rest of the app never waits on a model. The app sends one warm-up request once the model answers, so its prompt is already cached when the first shopper searches.
+5. **Timeouts:** every call gives up after `AI_TIMEOUT_MS` (8 s natively, 15 s in Docker; price guidance gets twice that because it writes a sentence), and the feature falls back. The rest of the app never waits on a model. The app sends one warm-up request once the model answers, so its prompt is already cached when the first shopper searches.
 
 **Local vs hosted** (20 fixed queries on a laptop i5-1235U CPU, no GPU; method and every miss in [docs/benchmark.md](docs/benchmark.md)):
 
@@ -234,9 +240,17 @@ A buyer can set a maximum instead of watching the auction (`PUT /api/products/:i
 
 ## Trade-offs and what I'd do with another week
 
-- **Framework:** FastAPI would have been just as good. I chose TypeScript for one language and shared shapes across the stack. The correctness guarantees come from Postgres, not from the framework.
+- **Framework:** FastAPI would have been just as good. I chose TypeScript so the whole stack is one language. The correctness guarantees come from Postgres, not from the framework.
 - **One API process** runs the closer and the SSE hub. For several instances: SSE already fans out through LISTEN/NOTIFY, and the closer is safe to run in each one (SKIP LOCKED). I'd still move the closer to a single leader (an advisory lock) to save work. I'd also put the outbox behind a durable queue if consumers other than browsers appeared.
-- **Auth** is a JWT in an httpOnly cookie, with no refresh tokens or CSRF tokens. SameSite=Lax covers the demo; production would add CSRF tokens on state-changing routes and rate limiting on login and bids.
+- **Auth** is a JWT in an httpOnly cookie, with no refresh tokens or CSRF tokens. SameSite=Lax covers the demo; production would add CSRF tokens on state-changing routes and rate limiting on login and bids. Without `JWT_SECRET`, development uses a fixed, labelled secret, and production (`NODE_ENV=production`, as in Docker) makes a random one at start, so logins end when the server restarts.
 - **Search** ranks all products exactly; that is fine for thousands. Beyond that: an HNSW index per embedding model, and hybrid ranking (full-text + vector, reciprocal rank fusion).
 - **Payments** are simulated. A real gateway would confirm by webhook, and unpaid wins would expire and go to the next bidder.
-- **Next:** seller accounts separate from admin; image uploads; email notifications from the outbox; a service worker so on-device search also works with the network off.
+- **Unpaid cart orders hold their stock.** Checkout takes the stock at once, so it can't be oversold, but a `pending_payment` order never expires. A real shop would release it after a few minutes.
+
+**With another week:**
+- Expire unpaid orders and wins (release stock, offer the item to the next bidder).
+- Better price-guidance wording: a larger local model (Gemma 4 E2B or Qwen3.5 2B) when the hardware allows, measured with the same benchmark first.
+- Seller accounts separate from admin, image uploads, and email notifications from the outbox.
+- CSRF tokens and rate limits on login and bids.
+- A service worker so on-device search also works with the network off.
+- A hosted demo.

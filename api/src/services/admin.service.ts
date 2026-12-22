@@ -6,6 +6,7 @@ import { pool, tx } from '../db/pool.js';
 import type { AuthUser } from '../middleware/auth.js';
 import { badRequest, conflict, notFound } from '../middleware/errors.js';
 import type { ProductInput } from '../schemas/index.js';
+import { embedProductsInBackground } from './ai/embeddings.service.js';
 import { emit } from './events.service.js';
 import { getProduct, PRODUCT_SELECT, toSummary, type ProductRow } from './products.service.js';
 
@@ -41,11 +42,6 @@ async function assertCategory(c: pg.PoolClient, id: number) {
 export async function createProduct(admin: AuthUser, input: ProductInput) {
   const id = await tx(async (c) => {
     await assertCategory(c, input.categoryId);
-    if (input.listingType === 'auction' && input.auction!.endAt.getTime() <= Date.now()) {
-      throw badRequest('VALIDATION', 'End time must be in the future', {
-        details: { 'auction.endAt': 'End time must be in the future' },
-      });
-    }
     const { rows } = await c.query<{ id: number }>(
       `insert into products (seller_id, category_id, title, description, specs, images, tags, listing_type, price, stock)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
@@ -66,11 +62,18 @@ export async function createProduct(admin: AuthUser, input: ProductInput) {
     await emit(c, 'product', { productId: rows[0].id });
     return rows[0].id;
   });
+  embedProductsInBackground(); // after the commit, so the new row is visible to it
   return getProduct(id, admin);
 }
 
+/** New auction terms, on create or on an edit that changes them: the end must still be ahead. */
 async function insertAuction(c: pg.PoolClient, productId: number, input: ProductInput) {
   const a = input.auction!;
+  if (a.endAt.getTime() <= Date.now()) {
+    throw badRequest('VALIDATION', 'End time must be in the future', {
+      details: { 'auction.endAt': 'End time must be in the future' },
+    });
+  }
   await c.query(
     `insert into auctions (product_id, starting_price, reserve_price, min_increment, buy_now_price, start_at, end_at)
      values ($1, $2, $3, $4, $5, $6, $7)`,
@@ -147,5 +150,6 @@ export async function updateProduct(admin: AuthUser, id: number, input: ProductI
     );
     await emit(c, 'product', { productId: id });
   });
+  embedProductsInBackground(); // after the commit: the edit cleared the vector
   return getProduct(id, admin);
 }
