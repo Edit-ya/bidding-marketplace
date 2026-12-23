@@ -10,6 +10,8 @@ Smart search, similar items and price guidance run on a **local** model by defau
 ## Quick start (Docker)
 
 ```bash
+git clone https://github.com/Edit-ya/bidding-marketplace.git
+cd bidding-marketplace
 docker compose up --build
 ```
 
